@@ -18,6 +18,7 @@ from loop_features_git import (
     read_text,
     revert,
     settle,
+    several,
     sync_down,
     upstream_where,
 )
@@ -166,6 +167,7 @@ def unstage(paths, files):
 
 def reserve(paths, name, wanted):
     """Reserve the feature under the reservation lock: check, create, commit, push; return (split, folder)."""
+    several(paths, open_split(paths, wanted)[1])
     lock = lock_folder(paths)
     try:
         prepare(paths)

@@ -130,11 +130,8 @@ def command(args, project):
         return 0
     wishes = {key: value for key, value in (("notes", args.specs), ("test_command", args.test_command),
                                             ("git_hooks", args.git_hooks)) if value is not None}
-    if stop := records_setup.full_stop(loop_paths, loop_paths.production_root(args.repo)):
-        print(f"{stop}\nDO: tell the person, and run that command only on their yes; then print the card again.")
-        return 1
-    fit = lean_setup.planned(args.repo, project, True)["hooks"]
-    if wrong := onboard_changes.problems(args.repo, wishes, fit, True):
+    fit = lean_setup.planned(args.repo, project)["hooks"]
+    if wrong := onboard_changes.problems(args.repo, wishes, fit):
         print(f"Nothing was made: {'; '.join(wrong.values())}.\nDO: tell the person and ask for another answer; never "
               "go on with the default by yourself.")
         return 1

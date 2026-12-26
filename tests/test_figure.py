@@ -119,6 +119,9 @@ LIBRARIES = (
     "gate_records_base.py", "gate_records_scan.py", "gate_records_where.py",
     "gate_records_carried.py", "gate_records_find.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",
     "records_place.py", "records_setup.py", "records_start.py",
+    # the copy of the records in the loop's home: imported by the steps and the gate; no CLI
+    "records_step.py", "records_witness.py", "records_witness_files.py", "records_witness_past.py",
+    "records_witness_store.py",
     # H5b gate_base split
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split

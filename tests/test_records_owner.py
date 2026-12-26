@@ -80,19 +80,19 @@ class Stranger(Owner):
         self.strange()
         with self.assertRaises(loop_paths.NoSpecs):
             loop_paths.locate(self.repo)
-        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo)["why"], "taken")
 
     def test_a_loop_home_that_was_lost_knows_nothing(self):
         self.set_up()
         os.remove(os.path.join(self.home, "repos.json"))
-        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo)["why"], "taken")
 
     def test_a_tracked_folder_counts_when_a_sparse_checkout_leaves_it_off_the_disk(self):
         write(self.repo, ".engineering-loop/theirs.txt", "x\n")
         self.commit("theirs")
         self.git("sparse-checkout", "set", "tests")
         self.assertFalse(os.path.exists(self.own))
-        self.assertEqual(onboard.project(self.repo, full=False)["why"], "taken")
+        self.assertEqual(onboard.project(self.repo)["why"], "taken")
 
 
 class Moved(Owner):
@@ -138,7 +138,7 @@ class Moved(Owner):
         self.assertFalse(loop_paths.configured(other))
         code, out = self.first(repo=other)
         self.assertIn("holds the same notes as another project's", out)
-        self.assertEqual(onboard.project(other, full=False)["specs"], other + "-specs")
+        self.assertEqual(onboard.project(other)["specs"], other + "-specs")
         self.assertEqual(self.specs(), self.own)
 
 
@@ -147,7 +147,7 @@ class LeftOut(Owner):
 
     def test_a_gitignore_that_shows_every_folder_sends_a_new_setup_beside_the_project(self):
         write(self.repo, ".gitignore", "*\n!*/\n!*.py\n!*.md\n!.gitignore\n")
-        plan = onboard.project(self.repo, full=False)
+        plan = onboard.project(self.repo)
         self.assertEqual((plan["specs"], plan["why"]), (self.repo + "-specs", "shown"))
         self.assertIn("`.gitignore` would put `.engineering-loop` into your commits", self.first()[1])
 

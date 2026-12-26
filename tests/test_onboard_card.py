@@ -127,7 +127,7 @@ class Light(Card):
         self.assertNotIn(old.replace("\\", "/"), text)
         code, out = self.onboard("status")  # what the full path would make
         self.assertEqual(code, 1, out)
-        self.assertIn(self.repo + "-specs", out)
+        self.assertIn(self.own, out)
         self.assertEqual(self.onboard("run", "--short", "--no-models", "--git-hooks", "yes")[0], 0)
         self.assertFalse(os.path.exists(old))
         self.assertEqual(lean_setup.gone(self.repo), "")
@@ -171,7 +171,7 @@ class Full(Card):
         text = "\n".join(self.full())
         for said in ("as a spec", "I write a plan", "written first and locked", "task by task", "A fresh helper",
                      PULL, "**Limit:** 80 helper runs and 5,000,000 tokens.", "which model explores, writes, reviews",
-                     "-specs`, beside this project: the full path", "My notes: spec, plan, reviews"):
+                     f"| My notes: spec, plan, reviews, test results | {INSIDE} |"):
             self.assertIn(said, text)
         self.assertTrue(text.endswith("Shall I set this up and start?"))
         self.assertLessEqual(len(text.split()), 250)
@@ -185,7 +185,7 @@ class Full(Card):
         os.mkdir(plain)
         code, out = self.onboard("card", "--name", "slug-words", cwd=plain)
         self.assertEqual(code, 0, out)
-        self.assertIn("plain-specs`, beside this project", out)
+        self.assertIn(INSIDE, out)
         self.assertEqual(os.listdir(plain), [])
 
     def test_a_larger_project_is_told_its_records_lie_outside(self):

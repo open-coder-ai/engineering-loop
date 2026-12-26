@@ -82,7 +82,7 @@ After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL
    `run` has no split and leaves it out).
 3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/onboard.py" run --first-run --model-explore [x] --model-write [x] --model-review [x]
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
-   `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` or `--specs [folder]` only as answered (neither: the notes go beside the project). It makes, all or nothing:
+   `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` or `--specs [folder]` only as answered (neither: the notes go where the card said). It makes, all or nothing:
    the build-output lines, the project's private GitHub repo and its push (with `--project-remote github`; a file
    that looks like a secret stops it first), the specs repo with its first commit (pushed to its remote when it has one), the saved link, the identity check, a check that the remote can be read through the
    loop's own git (it prints the one fix), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the

@@ -8,12 +8,15 @@ import interpreter
 import loop_paths_files as files
 from loop_paths_say import own_command
 from records_place import (
-    COPY, DOUBT, FOLDER, TAKEN, inside, main_root, own_place, refused, same, standing, stranger, write_id,
+    COPY, DOUBT, FOLDER, TAKEN, held_here, inside, main_root, own_place, refused, same, standing, stranger,
+    write_id,
 )
 
-FULL = (f"This project's notes lie in `{FOLDER}/`, set up by a small run, and the full path keeps its own in a folder "
-        "beside the project: nothing was started. To give the full path that folder, once no small run is open (the "
-        "notes in the project stay where they are): {command}")
+SEVERAL = (f"This project's notes lie in `{FOLDER}/`, and this step is for notes in a folder beside the project, where "
+           "a project of several features keeps them: nothing was started. To give this project that folder, once no "
+           "run is open (the notes in the project stay where they are): {command}")
+GONE = ("this project's notes lay in {specs}, which is not there now, and the loop's home holds no copy of them: "
+        "nothing was started. `onboard.py status` says how to set the project up again")
 LINE = f"/{FOLDER}/"  # the line in .git/info/exclude
 
 
@@ -32,40 +35,32 @@ def default(root, home, projects, tracked=False, shown=False):
     return (beside, "shown") if shown else (place, "")
 
 
-def for_full(paths):
-    """Return the paths the full path is to write to; NotSet, with the command that gives it a folder of its own, when
-    the records lie in the project, whether the folder is there now or not."""
+def for_several(paths):
+    """Return the paths a project of several features is to write to; NotSet, with the command that gives it a folder of
+    its own, when the records lie in the project, whether the folder is there now or not."""
     main = main_root(paths.get("production"))
     if paths.get("folder_mode") or not own_place(paths["specs"], main):
         return paths
     beside = interpreter.path_word(main.replace("\\", "/") + "-specs")
-    raise files.NotSet(FULL.format(command=own_command("set --init --specs", beside)))
+    raise files.NotSet(SEVERAL.format(command=own_command("set --init --specs", beside)))
 
 
-def full_stop(loop, root):
-    """Return why the full path does not start in this project, or ''."""
-    try:
-        paths = loop.locate(root) if root else {"specs": "", "folder_mode": True}
-    except loop.NotSet:
-        return ""  # what is wrong is said by who needs the paths
-    try:
-        for_full(paths)
-    except files.NotSet as why:
-        return str(why)
-    return ""
+def there(paths, loop):
+    """Refuse (NotSet) a full run whose records folder inside the project is gone and could not be put back: a step
+    would make one that the loop's home does not know."""
+    main = main_root(paths.get("production"))
+    if not paths.get("folder_mode") and own_place(paths["specs"], main) and not held_here(loop, main):
+        raise files.NotSet(GONE.format(specs=paths["specs"]))
 
 
-def chosen(root, specs, loop, github=False, full=False):
-    """Return (the records folder of a setup as a real path, why it is not the one inside: as `default` says, or
-    'named', 'github' or 'full'). `loop`: the loop_paths module, whose git says what the project tracks and shows;
-    `full`: a setup for the full path, whose records lie beside the project."""
+def chosen(root, specs, loop, github=False):
+    """Return (the records folder of a setup as a real path, why it is not the one inside: as `default` says, or 'named'
+    or 'github'). `loop`: the loop_paths module, whose git says what the project tracks and shows."""
     main = main_root(root)
     if specs:
         return os.path.realpath(os.path.expanduser(specs)), "named"
     if github:  # a clone of a repository on GitHub lies beside the project
         return os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs"), "github"
-    if full:
-        return os.path.join(os.path.dirname(main), os.path.basename(main) + "-specs"), "full"
     in_git = os.path.lexists(os.path.join(main, ".git"))
     return default(root, loop.home(), loop.load()["projects"], in_git and tracked(loop, main),
                    in_git and not left_out(loop, main))

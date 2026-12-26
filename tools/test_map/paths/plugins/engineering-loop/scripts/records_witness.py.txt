@@ -1,2 +1,4 @@
+test_figure
 test_records_sweeps
 test_records_witness
+test_skill_commands

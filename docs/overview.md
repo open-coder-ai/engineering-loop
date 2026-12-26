@@ -163,7 +163,7 @@ For a single feature, with no intake, in any project:
 | `docs/STANDARDS.md` | the standards and design patterns the loop uses today, plans to use, and does not use |
 
 Nothing of the loop is committed to the repo being built. Specs, plans, verify records, run summaries and settings
-go to a specs repo of their own: `.engineering-loop/` in the project for small runs, which its git leaves out, `<project>-specs` beside it for the full path, or a folder you name; the production repo gets code and tests through a pull
+go to a specs repo of their own: `.engineering-loop/` in the project, which its git leaves out, `<project>-specs` beside it for a project of several features, or a folder you name; the production repo gets code and tests through a pull
 request, and the gate refuses loop files in it.
 
 The checks each agent applies are chosen by what a change touches (api, ui, data, security, infra, dependencies,

@@ -34,7 +34,6 @@
     "": "`.engineering-loop/` in this project, never in your commits",
     "shown_now": "`.engineering-loop/` in this project; git does not leave it out of your commits now, and a run stops until it does",
     "saved": "__PATH__",
-    "full": "__PATH__, beside this project: the full path keeps its notes there, never in your commits",
     "named": "__PATH__, the folder you named",
     "github": "__PATH__, a copy of a private repository on GitHub",
     "taken": "__PATH__, beside this project: it has a `.engineering-loop` that I can't recognise as mine, and I read nothing in it",

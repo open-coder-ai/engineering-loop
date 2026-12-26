@@ -18,11 +18,13 @@ import agent_seal  # noqa: E402
 import lean_reader  # noqa: E402
 
 FOLDER = records_known.FOLDER
-WHY = "the full path keeps its own in a folder beside the project"
+GONE = "is not there now, and the loop's home holds no copy of them"
+SEVERAL = "this step is for notes in a folder beside the project"
 
 
 class FullPath(Owner):
-    """The full path never writes its records into the project, whatever stands there now."""
+    """The full path makes no folder in the project that the loop's home does not know, and no split of a larger project
+    there."""
 
     def test_no_reservation_or_write_after_the_folder_was_deleted(self):
         self.set_up()
@@ -33,19 +35,19 @@ class FullPath(Owner):
                       ("move", "slug-words", "--to", "single"), ("drop", "slug-words")):
             code, out, err = run_script("loop_features.py", *words, env=self.env, cwd=self.repo)
             self.assertNotEqual(code, 0, words)
-            self.assertIn(WHY, out + err, words)
+            self.assertIn(GONE, out + err, words)
         code, out, err = run_script("loop_paths.py", "reserve", "--slug", "slug-words", env=self.env, cwd=self.repo)
         self.assertNotEqual(code, 0, out + err)
-        self.assertIn(WHY, out + err)
+        self.assertIn(SEVERAL, out + err)
         self.assertFalse(os.path.lexists(self.own))
-        self.assertEqual(self.onboard("status")[0], 2)
+        self.assertEqual(self.onboard("status")[0], 1)  # setup makes it again
 
     def test_a_folder_named_for_one_call_is_asked_the_same(self):
         self.set_up()
         code, out, err = run_script("loop_features.py", "add", "--name", "slug-words", "--specs", self.own, env=self.env,
                                     cwd=self.repo)
         self.assertNotEqual(code, 0, out)
-        self.assertIn(WHY, out + err)
+        self.assertIn(SEVERAL, out + err)
 
 
 class Settings(Swept):

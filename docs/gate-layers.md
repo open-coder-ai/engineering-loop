@@ -313,8 +313,10 @@ Not seen: code in a script file, a web link a person follows.
     `git worktree add` or a submodule into it.
 - The folder is known by its id, so a project that was moved and not started again is covered too.
 - A command that sweeps the whole tree without naming the folder (`find . -name '*.md' -exec ...`, `grep -rl | xargs`,
-  `rsync --delete`) passes and may change or delete the notes: what a small run goes by lies in the loop's home, so it
-  puts back what is gone, or stops and says what changed.
+  `rsync --delete`) passes and may change or delete the notes: what a run goes by lies in the loop's home too, so it
+  puts back what is gone, or stops and says what changed. Before a commit, a push or a pull request on a loop branch is
+  judged, the gate holds the notes of the full path against that copy (`records_witness.py`); where the copy can't vouch
+  for them, it refuses and says what a person does next.
 - A project that tracks a folder of that name keeps it: its records go beside the project, and none of this applies.
 
 ### A feature session and the specs repo (layout 2)

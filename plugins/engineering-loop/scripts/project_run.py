@@ -497,7 +497,7 @@ def context(args):
     files are the split's, and its lock, hash record, session folder and stop file are filed under loop_paths.run_key.
     """
     try:
-        paths = loop_paths.records_setup.for_full(loop_paths.resolve(args.repo, args.specs))
+        paths = loop_paths.records_setup.for_several(loop_paths.resolve(args.repo, args.specs))
     except loop_paths.NotSet as error:
         raise Refused(str(error))
     split = getattr(args, "split", None)

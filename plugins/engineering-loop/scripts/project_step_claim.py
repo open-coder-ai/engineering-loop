@@ -46,7 +46,7 @@ def split_to_drive(args):
     """Return the split a layout-2 command works on; tip, resume and finish take the only started one when none is
     named, and refuse and list them otherwise. None in layout 1 (and for a run, whose feature names its split)."""
     try:
-        paths = loop_paths.records_setup.for_full(loop_paths.resolve(args.repo, args.specs))
+        paths = loop_paths.records_setup.for_several(loop_paths.resolve(args.repo, args.specs))
     except loop_paths.NotSet as error:
         raise run.Refused(str(error))
     if paths.get("layout") != 2:

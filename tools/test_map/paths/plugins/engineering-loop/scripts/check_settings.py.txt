@@ -9,4 +9,5 @@ test_onboard_first_run
 test_onboard_fix_2
 test_project_run
 test_quick_start
+test_records_full
 test_skills_followable

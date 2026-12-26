@@ -16,6 +16,7 @@ PROGRAM = (*TRUSTED, "status.md", "item.json")
 FIXED = (loop_paths.RESERVATION, loop_paths.CLAIM, loop_paths.LAYOUT)  # written once, by either path; never changed
 WRITTEN = (".md", ".json", ".jsonl")  # what people and agents write there
 RUN, LOG = ".run", "run-log.jsonl"
+BINARY = os.O_BINARY if hasattr(os, "O_BINARY") else 0  # Windows: no line end is translated
 BARRED = "{path} is {what}, so the loop's notes are not written there; a person removes it, then runs the step again"
 
 
@@ -63,7 +64,7 @@ def bytes_of(path):
     try:
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return None
-        with os.fdopen(waiting(os.open, path, READ_FLAGS | getattr(os, "O_BINARY", 0)), "rb") as handle:
+        with os.fdopen(waiting(os.open, path, READ_FLAGS | BINARY), "rb") as handle:
             return handle.read()
     except (FileNotFoundError, NotADirectoryError):
         return None

@@ -98,7 +98,7 @@ class FailedCommitUnstages(Base):
         """Make a finished local setup, then remove its settings file as a person starting again does."""
         code, out, err = self.onboard("run", "--remote", "local", "--git-init")
         self.assertEqual(code, 0, out + err)
-        specs = os.path.join(self.top, "proj-specs")
+        specs = self.notes
         os.remove(os.path.join(specs, "proj", "engineering-loop.md"))
         self.git(specs, "commit", "-q", "-am", "remove the settings file")
         return specs
@@ -164,14 +164,14 @@ class StatusIsTrue(Base):
 
     def test_check_settings_notes_the_commands_still_to_find_and_passes(self):
         self.onboard("run", "--remote", "local", "--git-init")
-        settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
+        settings = os.path.join(self.notes, "proj", "engineering-loop.md")
         code, out, err = run_script("check_settings.py", "check", "--file", settings)
         self.assertEqual(code, 0, out + err)
         self.assertRegex(out, r"note: \d+ command lines? still \[to detect\]")
 
     def test_a_settings_file_with_every_command_found_has_no_note(self):
         self.onboard("run", "--remote", "local", "--git-init")
-        settings = os.path.join(self.top, "proj-specs", "proj", "engineering-loop.md")
+        settings = os.path.join(self.notes, "proj", "engineering-loop.md")
         with open(settings, encoding="utf-8") as handle:
             text = handle.read().replace("[to detect]", "`true`")
         write(os.path.dirname(settings), "filled.md", text)

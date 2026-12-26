@@ -11,9 +11,9 @@ Usage: onboard.py status [--repo REPO]
 `status` runs the platform check first, then says whether setup has been done. Exit 0: ready. Exit 1: setup is needed
 (the lines say what a run would make, and what the person must answer). Exit 2: stopped (this system cannot run the
 loop yet; one line says what to do). `run` makes, in order: git init of the project folder (only with --git-init), the
-build-output lines, the specs repo (`<project>-specs` beside the project; a small run's `.engineering-loop/` in it, kept
-out of its commits; or the folder --specs names) with its first commit, the saved link, the identity check, the settings
-file and the git hooks (only with --git-hooks yes). When a step fails, everything this run made is removed.
+build-output lines, the specs repo (`.engineering-loop/` in the project, kept out of its commits, or `<project>-specs`
+beside it where that can't be; or the folder --specs names) with its first commit, the saved link, the identity check,
+the settings file and the git hooks (only with --git-hooks yes). When a step fails, everything this run made is removed.
 Another place only when the person names it: `--specs FOLDER`, or `--remote github` (a private
 `<owner>/<project>-specs` made with gh and cloned beside the project). A project of several features needs one
 of the two: a remote. `card` prints what a run does and where things go, for the person to read before setup. The four
@@ -66,9 +66,8 @@ def platform_stop():
     return None
 
 
-def project(repo, specs=None, git_init=False, remote=None, full=True):
-    """Return what setup would use, from the folder alone: nothing is made. Raises StepFailed on a refusal, and where
-    the full path (`full`) would have its records in the project."""
+def project(repo, specs=None, git_init=False, remote=None):
+    """Return what setup would use, from the folder alone: nothing is made. Raises StepFailed on a refusal."""
     root = os.path.realpath(repo)
     inside = loop_paths.production_root(root)
     if inside is not None:
@@ -76,13 +75,9 @@ def project(repo, specs=None, git_init=False, remote=None, full=True):
     elif not git_init:
         raise make.StepFailed(f"{root} is not a git repository: run again with --git-init (git init is the "
                               "recommended answer; folder mode is the setup skill's, for a person who refuses git)")
-    if stop := records_setup.full_stop(loop_paths, inside) if full else "":
-        raise make.StepFailed(stop)
     key = loop_paths.project_key(root) if inside else root
     name = os.path.basename(key.rstrip("/\\")) or "project"
-    folder, why = records_setup.chosen(root, specs, loop_paths, remote == "github", full)
-    if full and records_place.own_place(folder, records_place.main_root(root)):
-        raise make.StepFailed(f"the full path keeps its notes outside the project: {folder} is for small runs")
+    folder, why = records_setup.chosen(root, specs, loop_paths, remote == "github")
     if problem := records_place.refused(folder, root) or records_setup.unfit(folder):
         raise make.StepFailed(problem)
     chock = loop_paths.git(root, "ls-files", ".chock") if inside else ""
@@ -93,7 +88,7 @@ def project(repo, specs=None, git_init=False, remote=None, full=True):
 
 def status(args):
     """Say whether setup is done; when not, what a run would make and what the person must answer."""
-    if (stop := platform_stop() or records_setup.full_stop(loop_paths, loop_paths.production_root(args.repo))):
+    if (stop := platform_stop()):
         print(f"onboard: stopped: {stop}", file=sys.stderr)
         return 2
     if (line := onboard_status.folder_mode(args.repo)):
@@ -133,7 +128,7 @@ def checked(args):
                               f"for each of {', '.join(needed)} (never assumed, `inherit` is no answer)")
     if not (args.specs or args.remote or loop_paths.configured(args.repo)):
         args.remote = "local"  # the default: a repository with no remote; --no-models: the small path's own line
-    plan = project(args.repo, args.specs, args.git_init, args.remote, not args.no_models)
+    plan = project(args.repo, args.specs, args.git_init, args.remote)
     if (problem := remote.names_problem(plan["name"], args.remote, args.project_remote)):
         raise make.StepFailed(problem)
     plan["remote"], plan["github_owner"], plan["project_remote"] = args.remote, None, args.project_remote

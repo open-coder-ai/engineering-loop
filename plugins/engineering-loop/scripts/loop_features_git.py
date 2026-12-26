@@ -57,13 +57,13 @@ def read_text(path):
 
 
 def prepare_paths(args):
-    """Return the paths for the repo, refusing a project folder still in layout 1, and one inside the project on the
-    full path."""
+    """Return the paths for the repo, refusing a project folder still in layout 1."""
     if not args.light:
         records_step.before_in(args.repo)
     paths = loop_paths.locate(args.repo, args.specs)
-    if not args.light and args.command not in ("list", "show"):
-        records_setup.for_full(paths)
+    if not args.light:
+        records_setup.there(paths, loop_paths)
+    several(paths, args.command == "split" and not args.single)
     if paths["layout"] == 1:
         raise NotSet(f"{paths['folder']} is laid out as layout 1 (a project/ or NNN-* folder, no {loop_paths.LAYOUT}); "
                      "run loop_features.py migrate first, which never guesses which layout is meant")
@@ -71,6 +71,12 @@ def prepare_paths(args):
     for name in sorted({name for name in names if names.count(name) > 1}):
         loop_paths.feature_dir(paths, name)
     return paths
+
+
+def several(paths, wanted):
+    """Refuse a split of a project of several features (`wanted`) in the project itself, before anything is written."""
+    if wanted:
+        records_setup.for_several(paths)
 
 
 def noted(args, paths):

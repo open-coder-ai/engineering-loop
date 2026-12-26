@@ -44,11 +44,11 @@ def own_hooks(root):
                for name in gate_hooks.HOOK_CHECKS)
 
 
-def planned(repo, project, full=False):
-    """Return what setup would use: a folder saved for the project while it is there, else the path's default place."""
+def planned(repo, project):
+    """Return what setup would use: a folder saved for the project while it is there, else the default place."""
     known = bool(loop_paths.configured(repo))
     specs = loop_paths.locate(repo)["specs"] if known else None
-    plan = project(repo, specs if specs and os.path.isdir(specs) else None, git_init=True, full=full)
+    plan = project(repo, specs if specs and os.path.isdir(specs) else None, git_init=True)
     plan["hooks"] = not (plan["is_repo"] and own_hooks(plan["root"]))
     return {**plan, "why": "saved"} if plan["specs"] == specs else plan
 

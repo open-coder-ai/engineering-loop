@@ -448,7 +448,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="print the plan as JSON and stop; nothing changes")
     args = parser.parse_args(argv)
     try:
-        paths = loop_paths.records_setup.for_full(loop_paths.locate(args.repo, args.specs))
+        paths = loop_paths.records_setup.for_several(loop_paths.locate(args.repo, args.specs))
         refuse_half_migrated(paths)
         if paths["layout"] == 2:
             print(f"nothing to do: {paths['folder']} is laid out as layout 2 already")
