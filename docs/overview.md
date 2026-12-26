@@ -25,7 +25,7 @@ check every item before it joins one project branch. You review and merge one pu
 One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
 loop. No release will be made until the first real project has run on the agent-led loop.
 
-Its test suite runs on Linux. Its live runs with Claude Code (17, listed in [docs/runs.json](runs.json)) were witnessed
+Its test suite runs on Linux. Its live runs with Claude Code (28, listed in [docs/runs.json](runs.json)) were witnessed
 on Windows, on WSL Ubuntu and on Linux, but the whole test suite is not reliably green on native Windows and strict
 mode needs Linux. Native Windows is supported for small tasks only (the small path); projects and `--full` are not (see
 [Compatibility](compatibility.md)). macOS is untested, and ten other agents are packaged but not tested.
@@ -43,7 +43,7 @@ runs for you, and row 9 is the lead agent running the run step), and rows 10 to 
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
-| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
+| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` (experimental) | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by the `import-spec` skill (experimental) |
 | 2 | Requirements | human and agent | same session | none | `brief.md`: goals, users, what is not done; feasibility tests in `preflight.md` |
 | 3 | Design, only when the product has screens | human and agent | same session | none | `design.md` and one static mock per screen in `design/`, which you open in a browser |
 | 4 | Stack and where it runs | human and agent | same session | none | `decisions.md`, each choice with its reason, and its `## Runs on` section |

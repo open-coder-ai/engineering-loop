@@ -59,7 +59,7 @@ In Claude Code the plugin reads simple rules from your README, CONTRIBUTING, AGE
 
 ## What it does not do
 
-It does not know what you meant, a passing test shows that case only, and it is a guard against mistakes, not a sandbox. [What it does not protect you against](docs/limits.md).
+It does not know what you meant, a passing test shows that case only, and it is a guard against mistakes, not a sandbox. Its guard begins after setup: in a project you have not set up, it lets a push or a merge through. [What it does not protect you against](docs/limits.md).
 
 ## What it leaves behind
 
@@ -68,7 +68,7 @@ It does not know what you meant, a passing test shows that case only, and it is 
 
 ## Bigger work
 
-For an idea that needs several items, `idea-to-pr` asks its questions at the start (one setup message, then the intake's), you approve the plan once, and it builds the plan item by item. It ends in one pull request. The gate refuses an agent's push to your default branch, except the first push of commits you Allow, before any plan is approved.
+For an idea that needs several items, `idea-to-pr` (experimental: no real project has gone through it yet) asks its questions at the start (one setup message, then the intake's), you approve the plan once, and it builds the plan item by item. It ends in one pull request. The gate refuses an agent's push to your default branch, except the first push of commits you Allow, before any plan is approved.
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
