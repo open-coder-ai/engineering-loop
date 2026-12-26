@@ -199,7 +199,8 @@ class ChecksLittle(unittest.TestCase):
                      "+ 'HELLO A'", "self.assertRaises(TypeError, app.shout)",
                      "with self.assertRaises(TypeError):\n            app.shout()"):
             with self.subTest(body):
-                self.assertEqual(self.why(body), "")
+                self.assertEqual(self.why(body), "a test of new code: before the change it failed only because `shout` "
+                                                 "was not there")
 
 
 if __name__ == "__main__":

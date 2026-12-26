@@ -438,8 +438,9 @@ class Walks(Walking):
         facts = self.record()["facts"]
         self.assertEqual(facts["old_tests"]["broken"], [])
         self.assertEqual([one["how"] for one in facts["old_tests"]["changed"]], ["altered"])
-        self.reply(out, "ASKED | tests/test_old.py::test_a_word_stays | the request asks for it\nEND\n")
+        self.reply(out, "ASKED | tests/test_old.py::Old::test_a_word_stays\nNOTHING FOUND\nEND\n")
         out = self.finish(self.step(next_line(out)))
+        self.assertEqual(self.record()["reader"]["state"], "read", self.record()["reader"])
         self.assertIn("1 old test was changed to fit", out)
         self.assertIn(PULL, out)
 
