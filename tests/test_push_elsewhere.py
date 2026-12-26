@@ -133,6 +133,63 @@ class Small(Places):
                       f"git --git-dir={self.repo}/.git/worktrees/tree push origin loop/slug",
                       f"git --git-dir={self.repo}/.git --work-tree={self.side} push origin loop/slug"])
 
+    def test_in_the_project_itself(self):
+        """No option beside a named branch hides the branch."""
+        self.refused(["git push origin loop/slug", "git push --tags origin loop/slug", "git push origin loop/slug --tags",
+                     "git push --follow-tags origin loop/slug", "git push --atomic --tags origin loop/slug",
+                     "git push -o ci.skip origin loop/slug", "git push -oci.skip --tags origin loop/slug",
+                     "git push --push-option ci.skip --tags origin loop/slug",
+                     "git push --repo=origin --tags origin loop/slug", "git push --tags --repo origin loop/slug",
+                     "git push --receive-pack git-receive-pack --tags origin loop/slug",
+                     "git push --receive-pack=git-receive-pack origin loop/slug",
+                     "git push --tags origin -- loop/slug", "git push --tags -- origin loop/slug",
+                     "git push --tags origin HEAD", "git push --tags origin @:loop/slug",
+                     "git push -u --tags origin refs/heads/loop/slug", "git push --all origin loop/slug",
+                     "git push --all origin", "git push --mirror origin loop/slug", "git push --prune origin loop/slug",
+                     "git push -d origin loop/slug", "git push --delete --tags origin loop/slug",
+                     "git push --signed=no --tags origin loop/slug", "git push --tag origin loop/slug",
+                     "git push --tags origin v1 loop/slug", "git push --tags origin loop/slug:other",
+                     "git push --tags origin main", "git subtree push --prefix=tests origin loop/slug",
+                     "git subtree push -P tests origin loop/slug", "git subtree --prefix tests push origin loop/slug",
+                     "git subtree push --pre tests -q origin refs/heads/loop/slug",
+                     "git subtree push --prefix=tests origin HEAD:loop/slug",
+                     "git subtree push --prefix=tests origin main"])
+
+    def test_tags_and_own_branches_in_the_project_itself(self):
+        self.git("branch", "mine", "origin/main")
+        self.git("tag", "v1", "origin/main")
+        self.passes(["git push --tags", "git push --tags origin", "git push --repo=origin --tags",
+                     "git push origin v1", "git push --tags origin mine",
+                     "git push origin mine --tags", "git push --follow-tags origin mine",
+                     "git push --atomic origin mine v1", "git push -o ci.skip origin mine",
+                     "git subtree push --prefix=tests origin gh-pages",
+                     "git subtree split --prefix=tests -b pages"])
+
+    def test_what_the_loop_cannot_read_holds_up_no_branch_of_the_person(self):
+        there, home = self.clone(branch="main"), self.env["ENGINEERING_LOOP_HOME"]
+        self.git("branch", "mine", "main", repo=there)
+        self.git("branch", "loop/other", "main", repo=there)
+        own = [f"git -C {there} push -u origin mine", f"cd {there} && git push --tags origin mine:theirs"]
+        with open(os.path.join(self.project, ".layout"), encoding="utf-8") as handle:
+            text = handle.read()
+        for name, folder, broken in (("the notes", self.project, ".layout"),
+                                     ("a run's record", home, "close-review-accepted.json")):
+            with self.subTest(name):
+                write(folder, broken, "{ not what it was")
+                self.passes(own, folder=self.side)
+                self.refused([f"git -C {there} push origin loop/other"], "can't tell whether", folder=self.side)
+            if folder == self.project:
+                write(folder, broken, text)
+
+    def test_a_project_that_is_not_there(self):
+        there = self.clone(branch="main")
+        self.git("branch", "mine", "main", repo=there)
+        self.git("branch", "loop/other", "main", repo=there)
+        os.rename(self.repo, self.repo + "-2")
+        self.addCleanup(os.rename, self.repo + "-2", self.repo)
+        self.passes([f"git -C {there} push -u origin mine", f"git -C {there} push origin loop/other"], folder=self.side)
+        self.refused([f"git -C {there} push origin loop/slug"], "which is not there now", folder=self.side)
+
     def test_the_run_on_a_branch_of_another_name(self):
         there = self.clone(branch="main")
         self.git("checkout", "-q", "-b", "mine", "loop/slug", repo=there)

@@ -1,35 +1,34 @@
 """A push typed in a repo the loop has no link for: is what it sends the branch of a run made in a project linked here?
 
 A second clone, a copy or a bare clone has no notes of its own, so nothing in it says what the run still owes. The push
-is refused with the place it belongs to. Every other push of such a repo is the person's own."""
+is refused with the place it belongs to. Every other push of such a repo is the person's own, and nothing the loop
+fails to read holds it up."""
 import fnmatch
 import os
 
 import interpreter
-import lean_record
 import loop_paths
 import records_place
-from gate_base import BRANCH, CannotCheck, git, head_branch
+from gate_base import BRANCH, head_branch
+from gate_elsewhere_runs import FAILURES, Runs, lines
 from gate_gitrefs import HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands
-from gate_gitrepo import default_names, dry_run_sandbox, known, pushed_to
-from gate_rules_lean import asked
-from gate_rules_lean_carried import finished, listed
+from gate_gitrepo import dry_run_sandbox, known
 from gate_shell import git_folder, option_pairs
 from gate_unlinked import UNLINKED_REFUSAL, link_step
 from loop_md import clean_text
-from loop_paths_records import origin_key
 
 THERE = ("git push sends {branch}, the branch of the run {run} made in the project at {root}: only there the gate can "
          "judge what the run still owes. Push it from there: `git -C {at} push -u origin loop/{run}`.")
+GONE = ("git push sends {branch}, the branch of the run {run} made in the project at {root}, which is not there now: "
+        "only there the gate can judge what the run still owes. Bring that project back and push it from there, or a "
+        "person pushes it in their own terminal.")
 CARRIED = ("git push sends {branch}, which holds commits of the run {run} made in the project at {root}, and that run "
            "is not finished: only there the gate can judge what it still owes. Push it from there: "
            "`git -C {at} push -u origin loop/{run}`.")
+UNTOLD = ("git push sends {branch}, a name the loop gives to its runs, and the gate can't tell whether that run was "
+          "made on this machine: {why}. Push it from the project where the run was made, or a person pushes it in "
+          "their own terminal.")
 EVERY = {"all", "branches", "mirror"}
-
-
-def lines(where, *args):
-    """Return the lines a git command prints that hold something, or [] when it fails."""
-    return [line.strip() for line in listed(where, *args) if line.strip()]
 
 
 def moved_to(word, args, where):
@@ -57,13 +56,14 @@ def mapped(spec, heads):
 def sent(args, options, where, current):
     """Return {(source, destination)} of every branch a push would send or delete; a deleted one has no source."""
     flags, heads = push_flags(args), lines(where, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
-    if EVERY & flags:
-        return {(head, head) for head in heads}
-    specs = push_operands(args) or bare_specs(args, options, where, current) or ([current] if current else [])
+    specs = push_operands(args)
+    found = {(head, head) for head in heads} if EVERY & flags else set()
+    if not specs and (EVERY | {"tags"}) & flags:  # --tags alone sends no branch
+        return found
+    specs = specs or bare_specs(args, options, where, current) or ([current] if current else [])
     if "delete" in flags:
-        return {("", HEADS.sub("", spec)) for spec in specs}
+        return found | {("", HEADS.sub("", spec)) for spec in specs}
     upstream = (push_config(where, options, "push.default") or [""])[-1].lower() in ("upstream", "tracking")
-    found = set()
     for source, destination in (pair for spec in specs for pair in mapped(spec, heads)):
         source = current or "HEAD" if source in ("HEAD", "@") else source
         found.add((source, destination or source))
@@ -72,118 +72,64 @@ def sent(args, options, where, current):
     return found
 
 
-def roots():
-    """Return the top folder of each linked project that is there."""
-    held = {str(entry.get("root") or "") for entry in loop_paths.load()["projects"].values()}
-    return sorted(root for root in held if root and os.path.isdir(root))
-
-
-def small_runs(root, paths):
-    """Return {run name: (its folder, its record)} of the small runs whose notes are this project's."""
-    tops = {os.path.realpath(path) + os.sep for path in (paths and paths["folder"], os.path.join(
-        root, records_place.FOLDER)) if path}
-    return {os.path.basename(folder): (folder, record) for folder, record in asked(lean_record.runs).items()
-            if folder.startswith(tuple(tops))}
-
-
-def notes(root):
-    """Return the paths of a linked project's notes, or None when they cannot be placed."""
-    try:
-        return loop_paths.locate(root, owners=False)
-    except loop_paths.NotSet:
-        return None
-
-
-def made_in(root, run):
-    """Say whether a run of this name was made in the project: a small run's record, or the folder of its feature."""
-    paths = notes(root)
-    if run in small_runs(root, paths):
-        return True
-    try:
-        return bool(paths and loop_paths.feature_dir(paths, run))
-    except loop_paths.Ambiguous:
-        return True
-    except loop_paths.NotSet:
-        return False
-
-
-def addresses(repo):
-    """Return the address of every remote of a repo."""
-    return [line.partition(" ")[2] for line in lines(repo, "config", "--get-regexp", r"^remote\..*\.(push)?url$")]
-
-
-def keys(repo, found):
-    """Return what tells each address apart from another; a folder is read from the repo it is named in."""
-    known_as = set()
-    for one in found:
-        path = os.path.join(repo, one[len("file://"):] if one.startswith("file://") else os.path.expanduser(one))
-        known_as.add(origin_key(os.path.realpath(path) if os.path.isdir(path) else one) or one)
-    return known_as
-
-
-def same_project(root, where, args, options, run):
-    """Say whether a repo is another copy of the project: it shares a remote with it or holds the run's own commits,
-    or it is not made yet and only the name can be asked."""
-    if git(where, "rev-parse", "--git-dir", check=False) is None:
-        return True
-    theirs = keys(root, [*addresses(root), root, os.path.join(root, ".git")])
-    if theirs & keys(where, [*addresses(where), *pushed_to(where, args, options)]):
-        return True
-    tip = lines(root, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{run}^{{commit}}")
-    return bool(tip) and git(where, "cat-file", "-e", tip[0], check=False) is not None
-
-
 def words(text, branch, run, root):
     """Return a refusal that names the place a push belongs to."""
     return text.format(branch=clean_text(branch), run=clean_text(run), root=clean_text(root),
                        at=interpreter.path_word(root))
 
 
-def carried(where, source, projects):
-    """Return the refusals for a branch of another name that holds commits of a small run not finished yet."""
-    names = [f"--remotes=*/{name}" for name in sorted(default_names(where))]
-    here = set(lines(where, "rev-list", source, "--not", *names))
-    found = []
-    for root in projects if here else ():
-        paths = notes(root)
-        try:
-            runs = small_runs(root, paths)
-        except CannotCheck:  # a branch of the person's own is not held up by a record nobody can read
-            return found
-        for run, (folder, record) in runs.items():
-            held = here & set(lines(root, "rev-list", f"{record['base']}..refs/heads/loop/{run}"))
-            if held and not finished(root, paths, folder, held):
-                found.append(words(CARRIED, source, run, root))
-    return found
+def unlinked(on, where, start):
+    """Return the refusal every git command typed in a repo on a loop branch gets where the gate has no link, when this
+    one was typed elsewhere, else []."""
+    if not BRANCH.match(on) or os.path.realpath(where) == os.path.realpath(start or where):
+        return []
+    return [UNLINKED_REFUSAL.format(branch=clean_text(on), step=link_step()).partition("refused. ")[2]]
+
+
+def copied(where):
+    """Return why the notes a repo holds can't be told from a copy of a lost project's, or ''."""
+    main = records_place.main_root(loop_paths.production_root(where) or "")
+    projects = loop_paths.load()["projects"] if main else {}
+    if not main or records_place.standing(projects, main)[0] != records_place.DOUBT:
+        return ""
+    return clean_text(records_place.stranger(os.path.join(main, records_place.FOLDER), main, projects))
+
+
+def looped(runs, names, where, args, options):
+    """Return the refusal for a loop branch, by the names it is sent from and to, or ''."""
+    if lost := copied(where):
+        return f"git push sends {clean_text(names[0])}: {lost}."
+    for run in (BRANCH.match(name).group(1) for name in names):
+        for root in runs.made_in(run):
+            if runs.same_project(root, where, args, options, run):
+                return words(THERE if os.path.isdir(root) else GONE, names[0], run, root)
+    return ""
 
 
 def push_found(args, options, where, start, switched=None):
     """Return the refusals for a push in a repo without a link: a run's branch belongs to the project it was made in;
-    a loop branch nobody here knows is judged as a git call typed in that repo is. `switched`: the branch the same
-    command moved to."""
+    a loop branch nobody here knows is judged as a git call typed in that repo is. What can't be read refuses a loop
+    branch and lets any other pass. `switched`: the branch the same command moved to."""
     if known(where) or dry_run_sandbox(where) is not None:
         return []
-    projects, on = roots(), head_branch(where)
-    main = records_place.main_root(loop_paths.production_root(where) or "")
-    place = os.path.join(main, records_place.FOLDER) if main else ""
-    lost = place and records_place.standing(loop_paths.load()["projects"], main)[0] == records_place.DOUBT
+    on = head_branch(where)
+    pairs = sorted(sent(args, options, where, switched or on or None))
+    named = [[name for name in dict.fromkeys((destination, source)) if BRANCH.match(name)]
+             for source, destination in pairs]
+    own = [source for (source, _), names in zip(pairs, named) if source and not names]
     found = []
-    for source, destination in sorted(sent(args, options, where, switched or on or None)):
-        looped = [name for name in dict.fromkeys((destination, source)) if BRANCH.match(name)]
-        if not looped:
-            found += carried(where, source, projects) if projects and source else []
-            continue
-        runs = [BRANCH.match(name).group(1) for name in looped]
-        made = next(((run, root) for run in runs for root in projects
-                     if made_in(root, run) and same_project(root, where, args, options, run)), None)
-        if made:
-            found.append(words(THERE, looped[0], *made))
-        elif lost:
-            found.append(f"git push sends {clean_text(looped[0])}: " + clean_text(
-                records_place.stranger(place, main, loop_paths.load()["projects"])) + ".")
-        elif BRANCH.match(on) and os.path.realpath(where) != os.path.realpath(start or where):
-            found.append(UNLINKED_REFUSAL.format(branch=clean_text(on), step=link_step())
-                         .partition("refused. ")[2])
+    try:
+        runs = Runs()
+        if own and runs.places:
+            found += [words(CARRIED, *one) for one in runs.carried(where, own)]
+    except FAILURES:
+        pass  # these are the person's own branches; a loop branch is asked about below
+    for names in filter(None, named):
+        try:
+            said = looped(Runs(), names, where, args, options)
+        except FAILURES as error:
+            said = UNTOLD.format(branch=clean_text(names[0]), why=clean_text(str(error) or type(error).__name__))
+        found += [said] if said else unlinked(on, where, start)
     return list(dict.fromkeys(found))
 
 

@@ -54,8 +54,9 @@ def pushed_refs(args, current, configured=()):
 
     A push that names none sends what remote.<name>.push says (configured), else the current branch to itself.
     """
-    if {"delete", "all", "branches", "mirror", "tags"} & push_flags(args):
-        return []
+    flags = push_flags(args)
+    if {"delete", "all", "branches", "mirror"} & flags or "tags" in flags and not push_operands(args):
+        return []  # --tags alone sends no branch; beside a refspec it only adds the tags
     refspecs = push_operands(args) + ([] if named_specs(args) else list(configured))
     found = [(current, current)] if not named_specs(args) and not configured else []
     for spec in refspecs:
@@ -98,6 +99,28 @@ def fetched_onto(word, args, where):
             found.append(f"git {word} {spec} writes the branch {destination} here: the default branch and a loop "
                          "branch move only by commits the gate judges, and a person merges into the default branch.")
     return found
+
+
+SUBTREE_VALUES = ("--prefix", "--message", "--annotate", "--branch", "--onto")
+
+
+def subtree_push(word, args):
+    """Return the push a `git subtree push` ends in, as [repository, refspec]: it sends a history it makes of HEAD,
+    which is no branch's own. None for every other command, and for one that names no branch."""
+    if word != "subtree":
+        return None
+    operands, index = [], 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if not token.startswith("-") or token == "-":
+            operands.append(token)
+        elif token in ("-P", "-m", "-b") or token.startswith("--") and len(token) > 2 and "=" not in token and any(
+                name.startswith(token) for name in SUBTREE_VALUES):
+            index += 1
+    if operands[:1] != ["push"] or len(operands) != 3:
+        return None
+    return [operands[1], "HEAD^0:refs/heads/" + HEADS.sub("", operands[2].lstrip("+").rpartition(":")[2])]
 
 
 def push_operands(args):
