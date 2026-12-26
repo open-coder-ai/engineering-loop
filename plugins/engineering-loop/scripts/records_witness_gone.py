@@ -16,10 +16,12 @@ AWAY = (" To take a text or a whole feature away for good, a person commits its 
         "committed, first itself): git -C {top} rm -r [its path], then git -C {top} commit.")
 REMOVED = "The removal of {old} was committed in the loop's notes and no run of it is open: its lock and log went too."
 RENAMED = "{old} was renamed to {new} in the loop's notes: its lock and its log went along."
-OPEN = (" The removal of {old} was committed, but its run is not over, so the folder came back. A person first {end}, "
-        "then commits the removal again.")
-KEPT_LOG = "ends the run (keep_run_log.py {folder}, a commit of the notes, keep_run_log.py {folder} --remove-run)"
-BRANCH = "deletes its branch once that is merged or given up (git -C {main} branch -D loop/{name})"
+OPEN = " The removal of {old} was committed, but {end}, then commits the removal again."
+KEPT_LOG = ("its run is not over, so the folder came back. A person first ends the run "
+            "(keep_run_log.py {folder}, a commit of the notes, keep_run_log.py {folder} --remove-run)")
+BRANCH = ("its branch loop/{name} is still in the project, so the folder came back. Once the work is merged (a squash "
+          "merge can't be seen from here) or given up, a person runs: git -C {main} branch -D loop/{name}")
+STOP = "its run is at work, so the folder came back. A person first stops the run"
 
 
 def feature_of(name):
@@ -83,8 +85,8 @@ def merged(main, ref):
 
 
 def still_open(turn, folder):
-    """Return what a person does to end a feature's run, or '' when none is open: its working folder is there, or its
-    branch in the project."""
+    """Return why a feature's run is open and what a person does to end it, or '' when none is: its working folder is
+    there, or its branch in the project."""
     from loop_features_state import live_claim
     split, _, name = folder.rpartition("/")
     names = under(turn.held, folder)
@@ -97,7 +99,7 @@ def still_open(turn, folder):
         return BRANCH.format(main=path_word(main), name=clean_text(name))
     ident = turn.held.get(f"{split}/status.json")
     status = json.loads(turn.store.contents([ident])[ident]) if ident else {}
-    return "stops the run" if live_claim(status, name) else ""
+    return STOP if live_claim(status, name) else ""
 
 
 def renamed(turn, folder):

@@ -271,7 +271,7 @@ class Features(Own):
         self.branch("x")
         self.take()
         said = self.held()
-        self.assertIn("branch -D loop/top", said)
+        self.assertRegex(said, r"branch loop/top is still in the project.*squash.*runs: git -C \S+ branch -D loop/top, then")
         self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
         self.git("branch", "-D", "loop/top")
         self.noted("back again")
@@ -293,6 +293,18 @@ class Features(Own):
         self.take()
         self.assertIn("single/top was committed in the loop's notes and no run of it is open", self.held())
 
+    def test_the_command_the_words_name_ends_a_run_that_was_squash_merged(self):
+        self.over()
+        self.branch("x")
+        self.git("merge", "-q", "--squash", "loop/top")
+        self.commit("feat: made (#1)")
+        self.take()
+        self.typed(re.search(r"runs: (.+?), then", self.held()).group(1))
+        self.noted("back again")
+        self.take()
+        self.assertIn("no run of it is open", self.held())
+        self.assertFalse(os.path.lexists(self.path(TOP)))
+
     def test_a_branch_merged_here_alone_is_not_merged_where_there_is_a_remote(self):
         self.over()
         self.branch("x")
@@ -300,7 +312,7 @@ class Features(Own):
         self.git("remote", "add", "origin", "https://example.com/acme/tool.git")
         self.git("update-ref", "refs/remotes/origin/main", "main~1")
         self.take()
-        self.assertIn("its run is not over", self.held())
+        self.assertIn("branch loop/top is still in the project", self.held())
         self.git("update-ref", "refs/remotes/origin/main", "main")  # as a fetch after the merge there
         self.noted("back again")
         self.take()
