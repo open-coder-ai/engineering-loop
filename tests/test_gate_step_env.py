@@ -38,7 +38,10 @@ class NotesAreNoCommand(unittest.TestCase):
                         "cat > notes.md <<EOF\n$(unset CLAUDECODE)\nEOF", "cat > a.md <<'EOF'\nx\nEOF\nunset CLAUDECODE",
                         "cat > a.md <<'EOF' && unset CLAUDECODE\nx\nEOF", "echo 'cat > a.md <<'\\''EOF'\\''\n'" + body,
                         "echo \"\ncat > a.md <<'EOF'\n\"" + body, "cat > $F.md <<'EOF'" + body + "\nsh $F.md",
-                        "cat > notes.md <<'EOF'\nx\n EOF\nunset CLAUDECODE"):
+                        "cat > notes.md <<'EOF'\nx\n EOF\nunset CLAUDECODE",
+                        "cat > n.md <<'EOF'" + body + "\ncat n.md > >(sh)",
+                        "cat > n.md <<'EOF'" + body + "\ncat <(cat n.md) | sh", "cat > n.md <<'EOF'" + body + "\ncat n.md | sh",
+                        "cat > n.md <<'EOF'" + body + "\nGIT_EXTERNAL_DIFF=sh git diff n.md"):
             with self.subTest(command=command):
                 self.assertTrue(gate_step_env.clearing(command), command)
 

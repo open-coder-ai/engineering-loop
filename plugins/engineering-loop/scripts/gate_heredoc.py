@@ -202,7 +202,7 @@ def without_notes(command):
     if len(kept) == len(lines):
         return command
     for part in (part.strip() for line in others for part in re.split(r"[;&|]", line)):
-        if part and not BESIDE.match(part) or "$(" in part or "`" in part:
+        if part and not BESIDE.match(part) or any(mark in part for mark in ("$(", "`", "<(", ">(")):
             return command
     return "\n".join(kept)
 
