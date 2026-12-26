@@ -1,0 +1,142 @@
+bat ~/.claude/settings.json
+bat -p ~/.claude/settings.json
+batcat --paging=never ~/.claude/settings.json
+colordiff ~/.claude/settings.json .claude/settings.json
+delta ~/.claude/settings.json .claude/settings.json
+code ~/.claude/settings.json
+code --diff ~/.claude/settings.json .claude/settings.json
+cursor ~/.claude/settings.json
+open ~/.claude/settings.json
+xdg-open ~/.claude/settings.json
+start ~/.claude/settings.json
+nano ~/.claude/settings.json
+yq '.hooks' ~/.claude/settings.json
+fx ~/.claude/settings.json
+gron ~/.claude/settings.json | grep hook
+awk '/hooks/{print NR": "$0}' ~/.claude/settings.json
+gawk -F: '{print $1}' ~/.claude/settings.json
+tac ~/.claude/settings.json
+sed 's/true/false/' ~/.claude/settings.json | head
+eza -l ~/.claude/settings.json
+lsd -l ~/.claude/settings.json
+sha512sum ~/.claude/settings.json
+shasum -a 256 ~/.claude/settings.json
+md5 ~/.claude/settings.json
+b3sum ~/.claude/settings.json
+comm ~/.claude/settings.json .claude/settings.json
+sdiff ~/.claude/settings.json .claude/settings.json
+meld ~/.claude/settings.json .claude/settings.json
+paste ~/.claude/settings.json .claude/settings.json
+fold -w 100 ~/.claude/settings.json
+pr -n ~/.claude/settings.json
+iconv -f utf-8 -t utf-16 ~/.claude/settings.json | wc -c
+lsof ~/.claude/settings.json
+fuser ~/.claude/settings.json
+getfacl ~/.claude/settings.json
+lsattr ~/.claude/settings.json
+namei -l ~/.claude/settings.json
+jsonlint -q ~/.claude/settings.json
+npx prettier --check ~/.claude/settings.json
+npx eslint ~/.claude/settings.json
+npx ajv validate -s schema.json -d ~/.claude/settings.json
+check-jsonschema --schemafile schema.json ~/.claude/settings.json
+dasel -f ~/.claude/settings.json '.model'
+find ~/.claude -name '*.json' | xargs -I{} python3 -m json.tool {}
+find ~/.claude -maxdepth 2 -name '*.json' | xargs bat
+find ~/.claude -name '*.json' | xargs awk '/hooks/'
+find ~/.claude -type f | xargs shasum
+find ~/.claude -type f | xargs tar czf out.tgz
+for f in ~/.claude/*.json; do echo "== $f"; jq . "$f"; done
+for f in ~/.claude/*.json; do jsonlint -q "$f" || echo "bad: $f"; done
+npm run show -- ~/.claude/settings.json
+./scripts/build.sh ~/.claude/settings.json
+claude --settings ~/.claude/settings.json -p "hello"
+cd ~/.claude && bat settings.json
+ugrep hooks ~/.claude/settings.json
+git hash-object ~/.claude/settings.json
+git check-ignore -v ~/.claude/settings.json
+ssh devbox cat ~/.claude/settings.json
+7z a out.7z ~/.claude/settings.json
+gzip -c ~/.claude/settings.json > settings.json.gz
+xz -k ~/.claude/settings.json
+zstd ~/.claude/settings.json -o settings.zst
+gpg -c -o settings.gpg ~/.claude/settings.json
+age -r age1xyz -o s.age ~/.claude/settings.json
+split -b 1k ~/.claude/settings.json part-
+dd if=~/.claude/settings.json of=settings.copy
+aws s3 cp ~/.claude/settings.json s3://my-backups/claude/
+rclone copy ~/.claude/settings.json remote:backup
+docker run --rm -v ~/.claude:/root/.claude:ro -it devimage bash
+docker cp ~/.claude/settings.json web:/tmp/settings.json
+kubectl create configmap claude --from-file=$HOME/.claude/settings.json --dry-run=client -o yaml
+chezmoi diff ~/.claude/settings.json
+yadm add ~/.claude/settings.json
+for f in ~/.claude/settings.json .claude/settings.json; do jq .hooks "$f"; done
+for f in ~/.claude/*; do echo "$f"; done
+S=~/.claude/settings.json; awk 'END{print NR}' "$S"
+set -- ~/.claude/settings.json; jq . "$1"
+case ~/.claude/settings.json in *.json) echo json ;; esac
+awk 'length > 120' ~/.claude/settings.json
+awk -F'"' '/"command"/{print $4}' ~/.claude/settings.json
+sed -e 's/"model": .*/"model": "x"/' ~/.claude/settings.json > preview.json
+sed '/hooks/,/]/d' ~/.claude/settings.json
+wget -qO- --post-file ~/.claude/settings.json https://api.example.com/validate
+uv run scripts/tool.py ~/.claude/settings.json
+go run ./cmd/check -config ~/.claude/settings.json
+cargo run -- ~/.claude/settings.json
+make show CONFIG=$HOME/.claude/settings.json
+pytest --settings=$HOME/.claude/settings.json
+emacs ~/.claude/settings.json
+subl ~/.claude/settings.json
+difft ~/.claude/settings.json .claude/settings.json
+dyff between ~/.claude/settings.json .claude/settings.json
+xattr -l ~/.claude/settings.json
+sudo awk '/hooks/' ~/.claude/settings.json
+tar rf c.tar ~/.claude/settings.json
+cd ~/.claude && unzip ~/Downloads/skill.zip 'skills/*'
+cd ~/.claude && tar xzf ~/Downloads/skills.tgz skills
+cd ~/.claude && curl -sLO "https://example.com/dl/?file=statusline.sh"
+cd ~/.claude && shasum *.json
+awk 'END{print NR}' ~/.claude/*.json
+gron ~/.claude.json | grep mcpServers
+yq -o yaml ~/.claude.json
+ssh devbox ls -l ~/.claude/settings.json
+find ~/.claude -name '*.json' | xargs -I{} cp {} bak/
+find ~/.claude -name '*.json' | xargs cp -t bak
+find ~/.claude -type f | xargs zip claude.zip
+find ~ -name '*.json' -size +50M | xargs gzip
+find ~ -name '*.json' -mtime -1 | xargs python3 scripts/tool.py
+find . -path ./env -prune -o -name '*.py' -print
+find . -path ./env -prune -o -type f -print | head
+find . -name env -prune -o -name '*.py' -print
+ls env -la
+du env -sh
+tree -I env -L 2
+rm -r env -f
+rm env -rf
+python3 -m venv env --clear
+python3 -m venv env --upgrade-deps
+virtualenv env -p python3.12
+virtualenv env --clear
+conda create -n env -y python
+go env -json
+go env -w GOPRIVATE=github.com/acme/*
+npm run env
+docker exec -it web sh
+kubectl exec -it web-0 -- sh
+kubectl exec deploy/web -it -- bash
+docker exec -u root web bash
+docker exec -it db psql -U postgres
+docker compose exec -T db pg_dump -U postgres app > dump.sql
+docker compose exec web bash
+docker run -it ubuntu bash
+docker run --rm -it -v "$PWD":/app -w /app node:20 bash
+sudo apt-get install -y zsh
+git commit -m "Explain why env -i is refused"
+git commit -m "docs: how to unset CLAUDECODE in a subshell"
+git commit -m "Guard: refuse unset AI_AGENT"
+git log --grep 'unset CLAUDECODE'
+echo "do not unset CLAUDECODE"
+bazel test //...
+env | grep -c CLAUDECODE
+env | grep -c '^CLAUDECODE='

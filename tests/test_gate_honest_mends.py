@@ -78,7 +78,9 @@ class Honest(Wired):
         self.judged(REFUSED, True)
 
 
-del Wired  # its own tests run where they stand
+for inherited in [name for name in vars(Wired) if name.startswith("test_")]:
+    setattr(Honest, inherited, None)  # they run where they stand
+del Wired
 
 if __name__ == "__main__":
     unittest.main()
