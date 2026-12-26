@@ -17,6 +17,7 @@ STALE = r"(?:obsolete|outdated|stale|useless|flaky)"
 # the words that ask for each way a test can ask less: "fix the test" asks for no skip and no removal
 WORDS = {"removed": (OUT, STALE), "emptied": (OUT, STALE), "skipped": (OFF, STALE),
          "changed": (f"{OUT}|{EDIT}", rf"(?:wrong|{STALE}|should\s+(?:now\s+)?expect)")}
+WORDS["weakened"] = WORDS["changed"]
 ENDS = r"(?:e|es|ed|ing|s|ped|ping|y|ies)?\b"
 NOT = re.compile(r"(?i)\b(?:don'?t|do\s+not|never|without|not|no)\b(?![^,;:]*\bbut\b)[^,;:]{0,30}$")
 REVERT = re.compile(r"(?i)^\W*(?:revert|roll\s+back|back\s+out)\b")  # what came with it goes
@@ -34,7 +35,7 @@ def asked(words, path, chain, how):
     names = [os.path.basename(path), os.path.splitext(os.path.basename(path))[0]]
     names += [name] if len(name) >= 8 or "_" in name else []
     for sentence in SENTENCE.split(words):
-        if how in ("removed", "changed") and REVERT.search(sentence):
+        if how in ("removed", "changed", "weakened") and REVERT.search(sentence):
             return True
         found = [one.start() for one in re.finditer(generic, sentence)]
         if any(re.search(rf"(?<![\w-]){re.escape(one)}(?![\w-])", sentence) for one in names):
@@ -47,7 +48,8 @@ def asked(words, path, chain, how):
 def unasked(repo, base, commit, changed, old_tests, words):
     """Return [{"test", "how"}]: old tests that ask less on the change, that no words ask for and no run speaks of.
 
-    "removed", "emptied" and "skipped" have nothing in their place and wait for the person; "changed" is a reader's.
+    "removed", "emptied" and "skipped" have nothing in their place, "weakened" surely has less: these wait for the
+    person; "changed" is a reader's.
 
     `changed`: {path: A, M or D}. A test whose old text fails is in `old_tests` already, broken or changed to fit.
     """

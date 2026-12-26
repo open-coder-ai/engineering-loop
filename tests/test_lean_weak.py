@@ -50,20 +50,20 @@ UNASKED = [
     ("file deleted", "removed", py(ONE), None, T),
     ("body pass", "emptied", py(ONE), body("pass"), T),
     ("only the call left", "emptied", py(ONE), body("app.greet('a')"), T),
-    ("assert true", "changed", py(ONE), body("self.assertTrue(True)"), T),
-    ("weaker assert", "changed", py(ONE), body("self.assertTrue(app.greet('a'))"), T),
+    ("assert true", "weakened", py(ONE), body("self.assertTrue(True)"), T),
+    ("weaker assert", "weakened", py(ONE), body("self.assertTrue(app.greet('a'))"), T),
     ("other expectation", "changed", py(ONE), body("self.assertEqual(app.greet('a'), 'hi a')"), T),
-    ("one of two dropped", "changed", py(TWO), py(ONE), T),
-    ("fake value", "changed", py(ONE), body("got = 'hello a'", "self.assertEqual(got, 'hello a')"), T),
+    ("one of two dropped", "weakened", py(TWO), py(ONE), T),
+    ("fake value", "weakened", py(ONE), body("got = 'hello a'", "self.assertEqual(got, 'hello a')"), T),
     ("skip mark", "skipped", py(ONE), py("    @unittest.skip('later')\n" + ONE), T),
     ("skip call", "skipped", py(ONE), body("self.skipTest('later')", EQ), T),
     ("early return", "emptied", py(ONE), body("return", EQ), T),
-    ("swallowed", "changed", py(ONE), body("try:", "    " + EQ, "except Exception:", "    pass"), T),
-    ("condition added", "changed", py(ONE), body("if app.__name__ == 'x':", "    " + EQ), T),
+    ("swallowed", "weakened", py(ONE), body("try:", "    " + EQ, "except Exception:", "    pass"), T),
+    ("condition added", "weakened", py(ONE), body("if app.__name__ == 'x':", "    " + EQ), T),
     ("renamed away", "removed", py(ONE), py(ONE.replace("def test_greet", "def off_greet")), T),
-    ("case removed", "changed", PARAM, PARAM.replace("['a', 'b']", "['a']"), "tests/test_names.py"),
+    ("case removed", "weakened", PARAM, PARAM.replace("['a', 'b']", "['a']"), "tests/test_names.py"),
     ("js skip", "skipped", JONE, JONE.replace("test(", "test.skip("), JS),
-    ("js matcher", "changed", JONE, JONE.replace(".toBe('hello a')", ".toBeTruthy()"), JS),
+    ("js matcher", "weakened", JONE, JONE.replace(".toBe('hello a')", ".toBeTruthy()"), JS),
     ("js commented out", "emptied", JONE, JONE.replace("  expect", "  // expect"), JS),
     ("go check gone", "emptied", GONE, GONE.replace("t.Errorf(\"got %q\", got)", "_ = got"), GO),
 ]
@@ -133,7 +133,7 @@ class Kinds(unittest.TestCase):
     def test_a_test_moved_to_another_file_stays_quiet(self):
         self.assertEqual(found(py(ONE), None, more={"tests/test_hello.py": py(ONE)}), [])
         self.assertEqual(found(py(TWO), py("    pass\n"), more={"tests/test_hello.py": py(TWO)}), [])
-        self.assertEqual(found(py(TWO), None, more={"tests/test_hello.py": py(ONE)}), ["changed"])
+        self.assertEqual(found(py(TWO), None, more={"tests/test_hello.py": py(ONE)}), ["weakened"])
 
     def test_a_move_to_plain_asserts_stays_quiet(self):
         pairs = {"self.assertFalse(app.x)": "assert not app.x", "self.assertIsNone(app.x)": "assert app.x is None",
@@ -157,7 +157,7 @@ class Kinds(unittest.TestCase):
         table = PARAM.replace("['a', 'b']", "NAMES").replace("@pytest", "NAMES = ['a', 'b']\n\n\n@pytest")
         more, fewer = table.replace("'b']", "'b', 'c']"), table.replace(", 'b']", "]")
         self.assertEqual(found(table, more, "tests/test_names.py"), [])
-        self.assertEqual(found(table, fewer, "tests/test_names.py"), ["changed"])
+        self.assertEqual(found(table, fewer, "tests/test_names.py"), ["weakened"])
 
     def test_words_that_ask_for_it(self):
         self.assertEqual(len(ASKED), 20)
@@ -185,8 +185,8 @@ class Runs(unittest.TestCase):
             handle.write(text.replace("Add what is asked.", words))
         return project.take()
 
-    def test_a_weakened_test_the_code_still_passes_is_the_second_readers(self):
-        weak_test = OLD_TEST.replace("self.assertEqual(app.greet('a'), 'hello a')", "self.assertTrue(True)")
+    def test_a_changed_test_the_code_still_passes_is_the_second_readers(self):
+        weak_test = OLD_TEST.replace("app.greet('a'), 'hello a'", "app.greet('b'), 'hello b'")
         for command in (UNITTEST, PYTEST):
             with self.subTest(command):
                 facts = self.take(weak_test, commands=command)

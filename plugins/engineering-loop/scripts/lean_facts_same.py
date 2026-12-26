@@ -1,21 +1,15 @@
 """Whether an old test still expects what it did, however the change reaches it, and what stands in its place.
 
-"removed", "emptied" and "skipped" are said only where nothing took the test's place; anything a new test or a new
-call may stand for is "changed", which a second reader judges.
+"removed", "emptied" and "skipped" are said only where nothing took the test's place, "weakened" only where what took
+it surely asks less; anything else a new test or a new call may stand for is "changed", which a second reader judges.
 """
 import collections
 import re
 
-from lean_facts_tests_lines import STRING
+import lean_facts_looser as looser
+from lean_facts_looser import EXACT, LOOSE, said
 
-LOOSE = ("true", "notnone", "isa", "in", "expect toBeTruthy", "expect toBeDefined", "expect toContain",
-         "expect toMatch", "expect not.toBeNull", "expect not.toBeUndefined")
 STRONGER = {"expect toEqual": ("expect toStrictEqual", "expect toBe")}
-EXACT = ("eq", "expect toBe", "expect toEqual", "expect toStrictEqual")
-CONSTANT = re.compile(r"""Constant\(value=('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[^,()]+)""")
-AGAINST = re.compile(r"\b(?:Not|NotEq|NotIn|IsNot|Lt|Gt|LtE|GtE)\(\)")
-WRITTEN = re.compile(rf"{STRING}|\b\d[\w.]*|\b(?:true|false|null|nil|None|undefined)\b")
-NAMED = re.compile(r"\b(?:Name|Attribute)\(")
 CALLED = re.compile(r"func=(?:Name\(id=|Attribute\(value=.{0,400}?attr=)'(\w+)'")
 ATTRIBUTE = re.compile(r"attr='(\w+)'")
 CALLS = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
@@ -24,21 +18,15 @@ COMMON = re.compile(r"^(?:assert\w*|expect\w*|to[A-Z]\w*|len|str|int|list|dict|s
                     r"open|join|format|get|raises|it|test|describe|Error|Errorf|Fatal|Fatalf|Equal|NoError|func|if|"
                     r"for|bytes|sorted|type|getattr|hasattr)$")
 MOST = 1500  # checks of one test that are compared one with another
-
-
-def said(check):
-    """Return (the written values, the operators against, whether anything is named) of a check."""
-    text = " ".join(check[1:])
-    if re.match(r"[A-Z]\w*\(", check[1]):  # a Python expression's dump
-        return (collections.Counter(CONSTANT.findall(text)), sorted(AGAINST.findall(text)), bool(NAMED.search(text)))
-    named = re.search(r"[A-Za-z_]", re.sub(STRING, "", text))
-    return collections.Counter(WRITTEN.findall(text)), ["!"] * re.sub(STRING, "", text).count("!"), bool(named)
+PAIRS = 200_000  # pairs of checks looked at for all "weakened" of one change: past it, "changed" stays, the reader's
 
 
 def covers(old, new):
     """Say whether a new check asks all that an old one asked, whatever it is reached through."""
     if old == new:
         return True
+    if looser.widened(old, new):
+        return False
     how = old[0].rpartition(": ")[2]
     if old[0] == how and how in LOOSE and new[0] in EXACT and old[1] in new[1:] and new[1] != new[2]:
         return True  # the same subject, compared exactly
@@ -77,11 +65,16 @@ def unmet(old, new):
     return False
 
 
-def calls(test):
-    """Return the names a test calls or reads that tell what it is about."""
+def called(test):
+    """Return every name a test calls or reads that tells what it is about, as often as it does."""
     body = test.body if len(test.body) < 200_000 else test.body[:200_000]
     found = [*CALLED.findall(body), *ATTRIBUTE.findall(body)] if body.startswith("Module(") else CALLS.findall(body)
-    return {name for name in found if not COMMON.match(name)}
+    return collections.Counter(name for name in found if not COMMON.match(name))
+
+
+def calls(test):
+    """Return the names a test calls or reads that tell what it is about."""
+    return set(called(test))
 
 
 def verdict(old, new):
@@ -93,6 +86,13 @@ def verdict(old, new):
     if not old.checks:  # it only runs the code: a body that no longer does anything is empty
         return "emptied" if old.body != new.body and len(new.body) < len(old.body) / 3 else ""
     return "changed" if unmet(old.checks, new.checks) else ""
+
+
+def added(before, after):
+    """Return {(path, chain): checks} of what each test checks since the change and did not before."""
+    return {(path, chain): list((collections.Counter(test.checks) - collections.Counter(
+        old.checks if (old := before.get(path, {}).get(chain)) else ())).elements())
+            for path, tests in after.items() for chain, test in tests.items() if not test.skips}
 
 
 def compared(before, after):
@@ -107,10 +107,13 @@ def compared(before, after):
             holding[check].append(test)
         for name in calls(test) if test.checks and not test.skips else ():
             about[name].append(test)
+    since, pairs = added(before, after), 0
+    total = sum(map(len, since.values()))
     found = []
     for path, tests in before.items():
         for chain, old in tests.items():
             new = after.get(path, {}).get(chain)
+            stands = [new] if new is not None else named.get(old.chain[-1], [])[:1]
             if new is not None:
                 how = verdict(old, new)
             else:  # moved, renamed, or gone
@@ -122,9 +125,16 @@ def compared(before, after):
                 how = verdict(old, same_name[0]) if same_name else "removed"
             if how == "removed" and any(name in about for name in calls(old)):
                 how = "changed"  # a new test is about the same: it may stand in its place
+                stands = list({id(test): test for name in calls(old) for test in about.get(name, [])[:20]}.values())
             elif how in ("emptied", "skipped") and any(not unmet(old.checks, one.checks) for _, one in fresh[:200]
                                                         if old.checks and not one.skips):
                 how = "changed"
+            checks = [check for test in stands if not test.skips - old.skips for check in test.checks]
+            pairs += len(old.checks) * (len(checks) + total) if how == "changed" and checks else 0
+            if how == "changed" and checks and pairs <= PAIRS:
+                others = [check for at, more in since.items() if at != (path, chain) for check in more]
+                more = bool(sum(map(called, stands), collections.Counter()) - called(old))
+                how = "weakened" if looser.weaker(old.checks, checks, others, covers, more) else how
             if how:
                 found.append((path, chain, how))
     return found

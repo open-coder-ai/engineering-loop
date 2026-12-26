@@ -134,7 +134,8 @@ class _Body:
                 if isinstance(call, ast.Call) and re.search(r"(?i)raises|warns|logs", _name_of(call.func)):
                     inside = ";".join(_said(one.value, self.env) for one in node.body if isinstance(one, ast.Expr))
                     self.add((_name_of(call.func).replace("assert", "").lower(),
-                              ",".join(_said(one, self.env) for one in call.args), inside), under)
+                              ",".join(_said(one, self.env) for one in (*call.args, *(
+                                  k.value for k in call.keywords if k.arg != "msg"))), inside), under)
             return self.walk(node.body, under, depth)
         elif isinstance(node, (ast.For, ast.AsyncFor)):
             before = len(self.checks)

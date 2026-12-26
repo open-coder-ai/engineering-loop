@@ -48,7 +48,7 @@ class Project:
     """One sample: base files committed, then the change, then the run folder's two files."""
 
     def __init__(self, case, base=None, change=None, points="P1: shout", shown="", commands=UNITTEST, lint="none",
-                 limit=None):
+                 limit=None, request="Add what is asked."):
         root = tempfile.mkdtemp(prefix="lean-sample-")
         case.addCleanup(loop_paths.rmtree, root, ignore_errors=True)
         self.repo, self.run = os.path.join(root, "repo"), os.path.join(root, "run")
@@ -63,7 +63,7 @@ class Project:
         change = CHANGE if change is None else change
         write(self.repo, change)
         also = ", ".join(sorted(set(change) - {"app.py"}))  # what a builder would name besides the points' file
-        write(self.run, {"points.md": f"Request:\nAdd what is asked.\n{points}\nFiles: app.py\nTouches: none\n",
+        write(self.run, {"points.md": f"Request:\n{request}\n{points}\nFiles: app.py\nTouches: none\n",
                          "shown.md": f"{shown or f'P1: {SHOUT}'}".rstrip() + (f"\nAlso: {also}\n" if also else "\n")})
         self.ctx = SimpleNamespace(repo=self.repo, run=self.run, spec=os.path.dirname(self.run), base=base_sha, settings=settings, flags={})
 
