@@ -27,7 +27,7 @@ To update, in a terminal, then restart Claude Code:
     claude plugin marketplace update engineering-loop
     claude plugin update engineering-loop@engineering-loop
 
-To remove, see [Remove](#remove) first. The plugin itself, in a terminal:
+**Remove.** First, in your project: `python3 <plugin-folder>/scripts/onboard.py remove` (the plugin's folder is under `~/.claude/plugins/cache/`). It says what it takes away and what it leaves, asks once, and removes all of it or none: the loop's unchanged git hooks, the `/.engineering-loop/` line in `.git/info/exclude` and the project's saved link; an agent can run it only after your Allow. What stays: your code, commits, branches and pull requests; the notes folder, which git then shows as untracked (`--notes` deletes it), and a `<project>-specs` folder; a git hook you changed or wrote; `~/.engineering-loop/`. A hook of the loop left after the plugin's files are gone lets git go on and says how to delete it. Then the plugin itself, in a terminal:
 
     claude plugin uninstall engineering-loop@engineering-loop
 
@@ -65,16 +65,6 @@ It does not know what you meant, a passing test shows that case only, and it is 
 
 - A branch and a pull request in your project.
 - Its notes in `.engineering-loop/` in your project, which git leaves out of every commit (the full path's: `<project>-specs` beside it), and git hooks in your clone only if you said yes.
-
-## Remove
-
-In your project, before you uninstall the plugin, run this yourself (the plugin's folder is under `~/.claude/plugins/cache/`):
-
-    python3 <plugin-folder>/scripts/onboard.py remove
-
-It says what it takes away and what it leaves, asks once, and removes all of it or none: the loop's unchanged git hooks, the `/.engineering-loop/` line in `.git/info/exclude` and the project's saved link in `~/.engineering-loop/`. `--notes` also deletes the notes folder inside the project. For the hooks alone: `loop_gate.py git-hooks remove`. An agent can run either only after your Allow.
-
-What stays: your code, commits, branches and pull requests; the notes folder, which git then shows as untracked (do not commit it by accident), and a `<project>-specs` folder beside the project; a git hook you changed or wrote; the folder `~/.engineering-loop/`. A hook of the loop still there once the plugin's files are gone lets your commit and push through and says in one line how to delete it.
 
 ## Bigger work
 

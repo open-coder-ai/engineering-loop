@@ -91,6 +91,7 @@ LIBRARIES = (
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
+    "onboard_remove.py", "gate_hooks_remove.py",  # the two removal commands' modules; no stage runs them
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "preflight_remotes.py",  # LOCAL-EARLY: the `remotes` line of preflight.py, imported by it; no CLI of its own

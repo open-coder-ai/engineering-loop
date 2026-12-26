@@ -34,7 +34,7 @@ Input: $ARGUMENTS
   a person's steps: run each only at the app's permission prompt (the person's Allow is the step). So are `check_backlog.py approve`,
   `lean_record.py accept-row`, `lean_commands.py accept-commands`,
   `loop_features.py ship`, `project_step.py reopen`, `loop_gate.py accept-config`, `close_review.py accept-finding`,
-  `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
+  `loop_gate.py git-hooks remove`, `onboard.py remove`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot` and `specs_remote.py add`, run the same way.
 - Before you hand a person a command that a refusal of `project_run.py` or `project_step.py` names, read
   `references/stops.md`.
 - In a split: never put two features through one

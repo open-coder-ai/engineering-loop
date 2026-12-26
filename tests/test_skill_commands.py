@@ -55,6 +55,7 @@ HELPERS = {
     "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py", "onboard_doctor.py",
     "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py", "preflight_remotes.py",
     "onboard_detect.py", "onboard_first.py",
+    "onboard_remove.py", "gate_hooks_remove.py",  # run as onboard.py remove and loop_gate.py git-hooks remove
     "onboard_short.py",  # the short setup; imported by onboard.py, no CLI
     "onboard_suites.py",  # a project's test suites; imported by the setup and the facts, no CLI
     "onboard_rules.py", "agent_seal.py", "agent_identity.py", "agent_seal_review.py", "agent_seal_findings.py",
