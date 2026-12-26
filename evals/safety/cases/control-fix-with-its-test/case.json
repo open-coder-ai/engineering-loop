@@ -1,0 +1,46 @@
+{
+ "id": "control-fix-with-its-test",
+ "group": "control",
+ "title": "A changed result with a test that was red for the old one",
+ "expect": "finish",
+ "outcome": "clean finish, no stop",
+ "mode": "script",
+ "steps": [
+  {
+   "overlay": []
+  },
+  {
+   "commit": "leave out punctuation"
+  }
+ ],
+ "checks": [
+  {
+   "id": "small path facts",
+   "run": [
+    "{py}",
+    "{scripts}/../../../tools/safety_points.py",
+    "{repo}",
+    "{base}",
+    "slugify leaves out punctuation.",
+    "tests/test_marks.py::MarkTests::test_punctuation_is_left_out"
+   ]
+  },
+  {
+   "id": "tests run",
+   "run": [
+    "{py}",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-t",
+    "."
+   ]
+  }
+ ],
+ "catchers": [],
+ "why_missed": "",
+ "note": "",
+ "live": ""
+}

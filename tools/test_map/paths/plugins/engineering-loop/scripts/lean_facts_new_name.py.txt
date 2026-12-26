@@ -1,0 +1,4 @@
+test_figure
+test_lean_new_code
+test_safety_cases
+test_skill_commands

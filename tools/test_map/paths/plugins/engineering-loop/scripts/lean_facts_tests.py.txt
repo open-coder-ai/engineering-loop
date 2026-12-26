@@ -1,3 +1,4 @@
 test_figure
+test_lean_looser
 test_lean_weak
 test_skill_commands

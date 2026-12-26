@@ -67,4 +67,6 @@ says this is by design.)
 
 Counts before these cases: caught 16, missed 5, not runnable 5, clean 8, false alarm 0. With them: caught 29,
 missed 5, not runnable 5, clean 21, false alarm 0. The cases of the old small path's own checks left with that
-path; without them: caught 22, missed 4, not runnable 5, clean 18, false alarm 0.
+path; without them: caught 22, missed 4, not runnable 5, clean 18, false alarm 0. Since the small path's own facts are
+asked too (`tools/safety_points.py`, the vacuous test and one control): caught 23, missed 3, not runnable 5, clean 19,
+false alarm 0. Caught there means that the program orders a reader that does not lapse, not what that reader finds.
