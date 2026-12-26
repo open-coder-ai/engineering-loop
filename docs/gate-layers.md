@@ -1151,9 +1151,9 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
 
 ### gh writes
 
-- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; a folder it
-  knows nothing of is left alone, so the plugin installed account-wide takes no pull request or issue write from an
-  agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
+- Where the loop works (a loop-linked repo, a loop or project branch, an item session, the loop's home; and, once one
+  project on the computer is set up, other projects there too), because no agent reviews, comments on, closes or
+  reopens a pull request, it refuses exactly
   these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
   with `event=APPROVE`) is refused in every folder:
   - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none; `--approve=<value>` is
@@ -1180,8 +1180,8 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
     `updateLabel`, `deleteLabel`, `addLabelsToLabelable`, `removeLabelsFromLabelable`, `createMilestone`,
     `updateMilestone` or `deleteMilestone`; and, so that a name missing from that list is not a gap, every other
     GraphQL mutation: the gate reads each mutation's root fields (strings and comments left out, an alias, a name, a
-    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; a folder it knows nothing of is left
-    alone), refuses any but `createPullRequest`, a fragment spread at the root
+    variable list or a directive passed over) and, where the loop judges (a linked repo, a loop or project branch; and, once one project is set up, other projects
+    too), refuses any but `createPullRequest`, a fragment spread at the root
     included, a document whose string does not close included. The loop makes no mutation, so the list of allowed
     root fields has one entry. A `createPullRequest` is judged as `POST pulls` is (the rules for opening a pull
     request); its `headRefName` and `baseRefName` must each be written out as a string in the document, and one given

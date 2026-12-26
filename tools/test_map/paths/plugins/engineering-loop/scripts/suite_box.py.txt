@@ -6,5 +6,6 @@ test_project_driver_fixes
 test_project_run
 test_skill_commands
 test_suite_clone
+test_tests_keys
 test_tip_box
 test_tip_cause

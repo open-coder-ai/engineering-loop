@@ -1,7 +1,7 @@
 {
   "name": "engineering-loop",
   "description": "Give an agent one small task, merge one pull request. Bigger work: approve a plan once, from idea to one governed pull request.",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "author": {
     "name": "Jothi Mani Rajendran"
   },

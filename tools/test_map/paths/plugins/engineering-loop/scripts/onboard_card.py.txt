@@ -3,3 +3,4 @@ test_lean_told
 test_onboard_card
 test_onboard_changes
 test_skill_commands
+test_tests_keys

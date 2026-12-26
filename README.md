@@ -59,7 +59,7 @@ In Claude Code the plugin reads simple rules from your README, CONTRIBUTING, AGE
 
 ## What it does not do
 
-It does not know what you meant, a passing test shows that case only, and it is a guard against mistakes, not a sandbox. Its guard begins after setup: in a project you have not set up, it lets a push or a merge through. [What it does not protect you against](docs/limits.md).
+It does not know what you meant, a passing test shows that case only, and it is a guard against mistakes, not a sandbox. Its guard begins after setup: in a project you have not set up, it lets a push or a merge through. Once one project is set up, the guard also refuses publishing and code-host commands (a pull request comment, a release, `npm publish`) in other projects on that computer; a person runs those, or takes the plugin out where it isn't wanted. [What it does not protect you against](docs/limits.md).
 
 ## What it leaves behind
 
@@ -85,6 +85,6 @@ After you approve the plan, it waits for you only at an Allow prompt, a merge, o
 
 ## Limits
 
-A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work. Cost and time of this version are not measured yet. [Details](docs/quick-start.md). Pre-release.
+A gate refuses the wrong actions it can read; it is not a sandbox ([Security](SECURITY.md)). Linux and Windows via WSL are supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work. In a measured comparison on version 0.4.4, ten tasks each way, the loop and a plain agent were each fully right on 7 of 10; the loop cost a mean of 1.29 USD against 0.79, and 4 of its runs were stopped at the 60-minute limit against none. The full path and larger projects are unproven. 0.4.6 is the last version with changes: after it, only security mends. [Details](docs/quick-start.md). Pre-release.
 
 [Quick start in full](docs/quick-start.md) · [Overview](docs/overview.md) · [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) · [Reference](docs/reference.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [All docs](docs/README.md)
