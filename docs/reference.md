@@ -17,7 +17,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
 | `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10), what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
-Flags of `run`: `--full`, `--care` (a second reader), `--specs <folder>`, `--no-questions`,
+Flags of `run`: `--full`, `--care` (a second reader), `--wish` (a changed wish), `--specs <folder>`, `--no-questions`,
 `--model-write` and `--model-review`. With `--full`: `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-lead`,
 `--model-agents <model>` (explore, write and review only).

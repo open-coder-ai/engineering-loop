@@ -6,10 +6,12 @@ The detail behind the [README](../README.md): the stages, the figures, folder mo
 
     /engineering-loop:run make slugify join words with hyphens
 
-A small, clear task is built without stopping: you ask in your own words, in Claude Code a small model builds it (or your session, when it already runs that model), a program checks
-the old tests as they stood before and that a new test would fail without the change, and the end says of each sentence
-of your request *done, shown by* a test, *not shown* or *not done*. A larger task gets the middle model. A second model reads the change against your request, unless it only adds documents or new tests. You merge one
-pull request. [Who builds](who-builds.md) and [what it does not do](limits.md).
+A small, clear task is built without stopping: you ask in your own words, in Claude Code a small model builds it (or
+your session, when it already runs that model), a program checks the old tests as they stood before and that a new test
+would fail without the change, and the end says of each sentence of your request *done, shown by* a test, *not shown* or
+*not done*. A larger task gets the middle model. A second model reads the change against your request, unless it only
+adds documents or new tests. You merge one pull request. [Who builds](who-builds.md) and [what it does not
+do](limits.md).
 
 ## Bigger work
 
@@ -134,9 +136,9 @@ The loop is the lifecycle; tools plug into it. [Chock](https://github.com/open-c
 supplies the guardrails that every stage runs under.
 
 This repo is the plugin and its own marketplace, for every supported agent: Claude Code (built and validated), and
-twelve more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI and OpenCode:
-packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills and agent
-definitions.
+twelve more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI
+and OpenCode: packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills
+and agent definitions.
 
 Try it first, without touching any repo of yours: `/engineering-loop:dry-run` runs the whole loop on a built-in
 use case in a local sandbox, pushes nothing to a git host and opens no pull request.
@@ -170,8 +172,8 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
-Strict mode needs Linux (see [Compatibility](compatibility.md)).
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still
+missing. For now use WSL for real work. Strict mode needs Linux (see [Compatibility](compatibility.md)).
 
 ## Two ways to start
 

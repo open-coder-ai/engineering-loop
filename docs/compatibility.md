@@ -84,9 +84,9 @@ The start word differs by agent: see "Supported agents" in the
 
 ## Operating systems
 
-Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
-Strict mode needs Linux. The tiers below are the evidence, not the support decision. On 2026-12-23 one real run on native
-Windows reached its pull request, on the full path.
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still
+missing. For now use WSL for real work. Strict mode needs Linux. The tiers below are the evidence, not the support
+decision. On 2026-12-23 one real run on native Windows reached its pull request, on the full path.
 
 | System | Tier | Evidence |
 | --- | --- | --- |

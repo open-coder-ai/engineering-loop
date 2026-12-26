@@ -1,7 +1,8 @@
 # Getting started
 
-Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
-Strict mode needs Linux.
+Three routes. A dry run is the safest. Install first: [Installation](installation.md). Linux is supported; macOS is
+untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real
+work. Strict mode needs Linux.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |

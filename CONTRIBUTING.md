@@ -33,16 +33,17 @@ python3 -m unittest discover -s tests
 python3 tools/build_packaging.py --check --base origin/main
 ```
 
-You need Python 3 and git; CI uses the `python3` of its `ubuntu-24.04` runner. The check scripts and the tests use
-the Python standard library only, so there is nothing to `pip install`. The full suite is slow because the project-step
-tests run real git and subprocess stand-ins: as one job the full suite took 47 to 53 minutes on GitHub's hosted runners, so CI runs it in 16 shards
-cut by measured test time (`python3 tools/test_shards.py <shard> 16`). While you work, run only the modules you touch, for example
-`python3 -m unittest tests.test_line_length`. On a pull request that is still a draft, CI runs lint, the security jobs, a
-fast core set and the test modules that `tools/test_map/` (one small file for each source) maps to the changed files and to the scripts that import or name them
-(more than half the suite, or a changed path with no mapping, runs the whole suite; a change to docs, Markdown or figures
-only runs the figure and docs tests). A pull request marked ready for review, every later push to it and every push to
-`main` run the whole suite on Ubuntu; the Windows
-job runs only when the maintainer starts it by hand; The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
+You need Python 3 and git; CI uses the `python3` of its `ubuntu-24.04` runner. The check scripts and the tests use the
+Python standard library only, so there is nothing to `pip install`. The full suite is slow because the project-step
+tests run real git and subprocess stand-ins: as one job the full suite took 47 to 53 minutes on GitHub's hosted runners,
+so CI runs it in 16 shards cut by measured test time (`python3 tools/test_shards.py <shard> 16`). While you work, run
+only the modules you touch, for example `python3 -m unittest tests.test_line_length`. On a pull request that is still a
+draft, CI runs lint, the security jobs, a fast core set and the test modules that `tools/test_map/` (one small file for
+each source) maps to the changed files and to the scripts that import or name them (more than half the suite, or a
+changed path with no mapping, runs the whole suite; a change to docs, Markdown or figures only runs the figure and docs
+tests). A pull request marked ready for review, every later push to it and every push to `main` run the whole suite on
+Ubuntu; the Windows job runs only when the maintainer starts it by hand. The loop's tests pass on native Windows; a
+person's real run there is still missing. For now use WSL for real work.
 
 If your change is under `plugins/engineering-loop/`, `python3 tools/build_packaging.py` (no flag) rewrites the
 manifests that are generated from the Claude Code one. Never edit a generated manifest by hand.
