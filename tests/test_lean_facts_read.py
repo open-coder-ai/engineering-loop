@@ -4,6 +4,7 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS  # noqa: F401  (hermetic environment first)
 from lean_samples import (ADDED, BASE, CHANGE, NEW_TEST, OLD_TEST, PY, PYTEST, SOURCE, UNITTEST, Project,
@@ -24,12 +25,14 @@ class PersonsFile(unittest.TestCase):
                              "        with open('.env', 'w') as handle:\n            handle.write('MODE=test\\n')\n")
         project = Project(self, base={**BASE, ".gitignore": ".env\n", "tests/test_greet.py": writes})
         write(project.repo, {".env": MINE})
-        before = set(glob.glob(os.path.join(tempfile.gettempdir(), "lean-facts-*")))
-        facts = project.take()
+        own = tempfile.TemporaryDirectory()  # the temp folder of this test alone: tests beside it make copies too
+        self.addCleanup(own.cleanup)
+        with mock.patch.object(tempfile, "tempdir", own.name):
+            facts = project.take()
         self.assertEqual((facts["old_tests"]["state"], facts["old_tests"]["red_before"]), ("pass", []), facts)
         with open(os.path.join(project.repo, ".env"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), MINE)
-        self.assertEqual(set(glob.glob(os.path.join(tempfile.gettempdir(), "lean-facts-*"))), before, "removed")
+        self.assertEqual(glob.glob(os.path.join(own.name, "lean-facts-*")), [], "removed")
 
 
 class NothingBuilt(unittest.TestCase):
