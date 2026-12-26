@@ -215,6 +215,30 @@ def sentence(word, folder):
     return not os.path.exists(os.path.join(folder, word))
 
 
+CONTAINERS = ("docker", "podman", "kubectl", "docker-compose")
+PACKAGERS = ("apt", "apt-get", "brew", "yum", "dnf", "apk", "pacman", "zypper")
+# programs that only take a folder or an environment called env: none runs a word of theirs
+NAME_ENV = ("rm", "ls", "du", "mkdir", "virtualenv", "tree")
+
+
+def only_a_word(tokens, at, program, text):
+    """Say whether the word at is the program's own word and no command it runs: the exec of docker, compose or
+    kubectl; a shell that ends a container's line with nothing piped or fed in; a shell's name as a package; env as
+    a folder's or an environment's name."""
+    first, name, before = program(tokens[0]), program(tokens[at]), tokens[1:at]
+    if name == "exec":
+        return first in CONTAINERS
+    if name in SHELLS:
+        if first in PACKAGERS:
+            return "install" in before or "add" in before
+        return first in CONTAINERS and at == len(tokens) - 1 and ("exec" in before or "run" in before) \
+            and not re.search(r"[|<]", text)
+    if tokens[at] != "env":
+        return False
+    return first in NAME_ENV or first == "go" and at == 1 or tokens[at - 2:at] == ["-m", "venv"] \
+        or first == "conda" and tokens[at - 1] == "-n" and tokens[1] in ("create", "env")
+
+
 def hidden(tokens, program, text="", folder="."):
     """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
     ("unread", at) or None.
@@ -232,6 +256,8 @@ def hidden(tokens, program, text="", folder="."):
         return "wrapper", 3
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
+        if only_a_word(tokens, at, program, text):
+            continue
         if (name in SPECS or name in FOLDER_PROGRAMS) and not any(re.search(r"[$`]", word) for word in tokens[at:]):
             return "wrapper", at
         if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):

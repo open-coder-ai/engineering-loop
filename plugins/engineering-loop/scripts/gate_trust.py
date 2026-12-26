@@ -402,6 +402,7 @@ READ_ONLY = ("cat", "less", "more", "head", "tail", "ls", "stat", "wc", "grep", 
 GIT_READS = ("log", "show", "diff", "status", "ls-files", "rev-parse", "cat-file", "blame", "grep", "ls-tree")
 FIND_WRITES = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
 TRANSFERS = ("cp", "ln", "install", "rsync", "mv", "scp")
+LABELLED = ("bazel", "bazelisk", "buck", "buck2")  # their targets are labels, not paths
 ROOT_REMOVERS = ("rm", "mv", "chmod", "chown", "chattr", "setfacl", "mount", "umount", "find", "shred", "rmdir")
 TREE_WRITERS = ("checkout", "restore", "reset", "stash", "clean", "apply", "am", "merge", "pull", "rebase",
                 "cherry-pick", "revert", "switch", "rm", "mv")
@@ -485,6 +486,8 @@ def plugin_words(program, args, folder, text="", every=False, sentence=PLUGIN_RE
     else:
         words = [word.partition("=")[2] if word.startswith("--") else word for word in words
                  if not word.startswith("-") or word.startswith("--") and "=" in word]
+    if program in LABELLED:  # a label of the build's own, written with two slashes, names no folder
+        words = [word for word in words if not word.startswith("/" * 2)]
     slot = False
     if not every and (language(program) or program in ("sh", "bash", "dash", "zsh", "ksh")):
         slot = bool(language(program)) and subcommand_slot(expanded, folder) is not None
