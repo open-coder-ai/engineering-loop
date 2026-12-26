@@ -37,7 +37,7 @@ HELPERS = {
     "gate_records_carried.py", "gate_records_find.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",
     "records_place.py", "records_setup.py", "records_start.py",
     "records_step.py", "records_witness.py", "records_witness_files.py", "records_witness_past.py",
-    "records_witness_store.py",  # the copy of the records in the loop's home: imported by the steps and the gate
+    "records_witness_gone.py", "records_witness_store.py",  # the copy of the records in the loop's home: imported by the steps and the gate
     "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
     "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",

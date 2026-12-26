@@ -1,5 +1,6 @@
 """What a person does in the records' own git holds: a commit is never taken off the branch while git can't say that it
-does not go forward, and a branch may be renamed."""
+does not go forward, a branch may be renamed, and a committed removal or rename of a feature counts once its run is
+over."""
 import os
 import re
 import shlex
@@ -7,7 +8,9 @@ import subprocess
 import unittest
 
 from helpers import write
-from test_records_witness import SPEC, Witnessed, witness
+from test_records_witness import LOCK, LOG, SPEC, TOP, Witnessed, witness
+
+NEW = "single/crown"
 
 
 class Own(Witnessed):
@@ -145,6 +148,224 @@ class Branches(Own):
         self.notes("branch", "-q", "-D", "main")
         self.typed(self.stopped("no branch").split("switches back: ")[1])
         self.assertEqual("", self.held())
+
+
+class Files(Own):
+    """A file a person takes away with a commit."""
+
+    def take(self, name):
+        """Take a file away with a commit."""
+        self.notes("rm", "-q", "--", self.rel(name))
+        self.notes("commit", "-q", "-m", "away")
+
+    def test_a_file_added_and_removed_between_two_looks_stays_away(self):
+        name = f"{TOP}/draft.md"
+        write(self.project, name, "# a draft\n")
+        self.seen()
+        self.noted("a draft")
+        self.take(name)
+        self.assertEqual("", self.held())
+        self.assertFalse(os.path.lexists(self.path(name)))
+
+    def test_a_file_put_back_between_its_removal_and_the_commit_can_be_deleted(self):
+        self.held()
+        self.notes("rm", "-q", self.rel(SPEC))
+        self.back("spec.md (gone)")
+        self.notes("commit", "-q", "-m", "no spec")
+        self.held()
+        os.remove(self.path(SPEC))
+        self.assertEqual("", self.held())
+        self.assertFalse(os.path.lexists(self.path(SPEC)))
+
+    def test_a_new_text_under_an_old_name_comes_back(self):
+        self.held()
+        self.take(SPEC)
+        self.held()
+        write(self.project, SPEC, "# Spec, a new one nobody committed\n")
+        self.seen()
+        os.remove(self.path(SPEC))
+        self.back("spec.md (gone)")
+        self.assertEqual("# Spec, a new one nobody committed\n", self.text(SPEC))
+
+    def test_a_file_that_was_never_committed_comes_back_and_the_words_name_the_way(self):
+        name = f"{TOP}/draft.md"
+        write(self.project, name, "# a draft\n")
+        self.seen()
+        os.remove(self.path(name))
+        self.assertIn(f"git -C {self.specs} rm -r", self.back("draft.md (gone)"))
+        self.assertTrue(os.path.lexists(self.path(name)))
+
+    def test_a_committed_removal_of_a_claim_alone_does_not_count(self):
+        name = f"{TOP}/claim"
+        write(self.project, name, "token: 1\n")
+        self.seen()
+        self.noted("a claim")
+        self.held()
+        self.take(name)
+        self.back("claim (gone)")
+        self.assertEqual("token: 1\n", self.text(name))
+
+
+class Features(Own):
+    """A whole feature folder that a person takes away or renames with a commit."""
+
+    def setUp(self):
+        super().setUp()
+        self.noted("the feature")
+        self.held()
+
+    def over(self):
+        """End the feature's run: its working folder goes, and the kept log stays."""
+        witness.write(self.home, self.path(f"{TOP}/run-log.jsonl"), "{}\n", "keep")
+        witness.remove(self.home, self.path(f"{TOP}/.run"), "the end of the run")
+        self.noted("the kept log")
+        self.held()
+
+    def take(self):
+        """Take the feature away with a commit."""
+        self.notes("rm", "-r", "-q", self.rel(TOP))
+        self.notes("commit", "-q", "-m", "away")
+
+    def move(self):
+        """Rename the feature with a commit."""
+        self.notes("mv", self.rel(TOP), self.rel(NEW))
+        self.notes("commit", "-q", "-m", "renamed")
+
+    def test_a_committed_removal_counts_once_the_run_is_over(self):
+        self.over()
+        self.take()
+        self.assertIn("removal of single/top was committed", self.held())
+        self.assertEqual("", self.held())
+        self.assertFalse(os.path.lexists(self.path(TOP)))
+        write(self.project, LOCK, "{\"tasks\": 0}\n")  # a lock laid there afterwards is nobody's
+        self.back("tests-lock.json (not written by the loop)")
+
+    def test_a_removal_that_was_not_committed_does_not_count(self):
+        self.over()
+        self.notes("rm", "-r", "-q", self.rel(TOP))
+        self.back("tests-lock.json (gone)", "spec.md (gone)")
+        self.notes("commit", "-q", "-m", "away")
+        self.held()
+        self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
+
+    def test_the_folder_of_an_open_run_comes_back_whole_and_the_words_say_how_to_end_it(self):
+        self.take()
+        said = self.held()
+        self.assertIn("tests-lock.json (gone)", said)
+        self.assertRegex(said, r"single/top.*run.*not over.*keep_run_log\.py")
+        self.assertEqual(["# Spec\n", "{\"tasks\": 1}\n", "{\"kind\": \"start\"}\n"],
+                         [self.text(name) for name in (SPEC, LOCK, LOG)])
+        self.assertEqual("", self.held())
+
+    def test_a_run_whose_spec_was_taken_away_first_is_still_open(self):
+        self.notes("rm", "-q", self.rel(SPEC))
+        self.notes("commit", "-q", "-m", "no spec")
+        self.assertEqual("", self.held())
+        self.take()
+        self.assertIn("its run is not over", self.held())
+        self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
+
+    def test_a_feature_whose_branch_is_there_is_not_over(self):
+        self.over()
+        self.git("branch", "loop/top")
+        self.take()
+        said = self.held()
+        self.assertIn("branch -d loop/top", said)
+        self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
+        self.git("branch", "-D", "loop/top")
+        self.noted("back again")
+        self.take()
+        self.assertIn("removal of single/top was committed", self.held())
+        self.assertFalse(os.path.lexists(self.path(TOP)))
+
+    def test_a_lock_that_is_gone_from_a_folder_that_is_still_there_comes_back(self):
+        self.over()
+        self.notes("rm", "-r", "-q", "--cached", self.rel(TOP))
+        self.notes("commit", "-q", "-m", "no longer in git")
+        os.remove(self.path(LOCK))
+        self.back("tests-lock.json (gone)")
+
+    def test_a_lock_follows_its_folder_in_a_committed_rename(self):
+        self.over()
+        self.move()
+        self.assertIn("single/top was renamed to single/crown", self.held())
+        self.assertEqual("", self.held())
+        self.assertFalse(os.path.lexists(self.path(TOP)))
+        self.assertEqual("{\"tasks\": 1}\n", self.text(f"{NEW}/tests-lock.json"))
+        write(self.project, f"{NEW}/tests-lock.json", "{\"tasks\": 0}\n")
+        self.back("crown/tests-lock.json (changed)")
+
+    def test_a_rename_takes_the_true_lock_along(self):
+        for text in ("{\"tasks\": 0}\n", None):
+            with self.subTest(text=text):
+                if os.path.isdir(self.path(f"{TOP}/.run")):
+                    self.over()
+                self.move()
+                os.remove(self.path(f"{NEW}/tests-lock.json"))
+                if text:
+                    write(self.project, f"{NEW}/tests-lock.json", text)
+                self.assertIn("crown/tests-lock.json", self.held())
+                self.assertEqual("{\"tasks\": 1}\n", self.text(f"{NEW}/tests-lock.json"))
+                self.notes("mv", self.rel(NEW), self.rel(TOP))  # and back, for the next turn
+                self.notes("commit", "-q", "-a", "-m", "renamed again")
+                self.held()
+
+    def test_an_approval_does_not_follow_a_rename(self):
+        witness.write(self.home, self.path(f"{TOP}/approval.json"), "{\"by\": \"Pat\"}\n", "approve")
+        self.over()
+        self.move()
+        self.assertIn("crown/approval.json (not written by the loop)", self.held())
+        self.assertFalse(os.path.lexists(self.path(f"{NEW}/approval.json")))
+        self.assertEqual("{\"tasks\": 1}\n", self.text(f"{NEW}/tests-lock.json"))
+
+    def test_a_rename_never_lays_a_lock_over_another_feature_s(self):
+        self.over()
+        witness.write(self.home, self.path(f"{NEW}/tests-lock.json"), "{\"tasks\": \"crown\"}\n", "a step")
+        write(self.project, f"{NEW}/spec.md", "# Spec\n")
+        self.seen()
+        self.take()
+        self.held()
+        self.assertEqual("{\"tasks\": \"crown\"}\n", self.text(f"{NEW}/tests-lock.json"))
+
+    def test_an_open_run_keeps_its_folder_in_a_rename(self):
+        self.move()
+        self.assertRegex(self.held(), r"single/top.*run.*not over")
+        self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
+        self.assertFalse(os.path.lexists(self.path(f"{NEW}/tests-lock.json")))
+
+
+class Stashed(Own):
+    """Records that a person has put into a stash."""
+
+    def test_a_look_leaves_a_stash_as_it_is_and_says_how_to_get_it_back(self):
+        self.noted("the lock")
+        write(self.project, f"{TOP}/ideas.md", "one\n")
+        self.put(LOCK, "{\"tasks\": 2}\n")
+        self.seen()
+        write(self.project, f"{TOP}/ideas.md", "one\ntwo\n")
+        self.notes("stash", "-u", "-q")
+        said = self.stopped("stash", "Nothing was changed")
+        self.assertFalse(os.path.lexists(self.path(f"{TOP}/ideas.md")))
+        self.typed(said.split("back first: ")[1])
+        self.assertEqual("", self.held())
+        self.assertEqual("one\ntwo\n", self.text(f"{TOP}/ideas.md"))
+        self.assertEqual("{\"tasks\": 2}\n", self.text(LOCK))
+
+    def test_an_old_stash_keeps_nothing_from_coming_back(self):
+        write(self.project, SPEC, "# Spec, tried\n")
+        self.notes("stash", "-q")
+        self.noted("the lock")
+        self.held()
+        os.remove(self.path(SPEC))
+        self.back("spec.md (gone)")
+
+    def test_a_stash_of_other_files_keeps_nothing_from_coming_back(self):
+        self.noted("the lock")
+        self.held()
+        write(self.project, SPEC, "# Spec, tried\n")
+        self.notes("stash", "-q")
+        os.remove(self.path(LOCK))
+        self.back("tests-lock.json (gone)")
 
 
 del Witnessed

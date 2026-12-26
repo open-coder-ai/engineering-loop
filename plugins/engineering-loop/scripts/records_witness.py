@@ -9,7 +9,9 @@ the loop's home."""
 import os
 
 import loop_paths
+import records_witness_gone as gone
 import records_witness_past as past
+from interpreter import path_word
 from loop_md import clean_text
 from records_witness_files import (
     RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
@@ -30,13 +32,16 @@ SWEPT = "{name} was changed while the step was at work, and was put back; run th
 TWICE = "another step wrote {name} in the meantime, so nothing was written; run the step again"
 
 
-def words(place, back, history, lay):
-    """Return the line that says what was put back; `lay`: the folder that holds what lay there, or ''."""
+def words(place, back, history, lay, more=""):
+    """Return the line that says what was put back; `lay`: the folder that holds what lay there, or ''; `more`: what
+    is to say of folders that came back though their removal was committed."""
     rows = sorted(back.items(), key=lambda row: (row[0].split("/")[-1] not in TRUSTED, row[0]))  # what counts, first
     names = [f"{clean_text(name.partition('/')[2] or name)} ({why})" for name, why in rows]
-    more = [f"and {len(names) - MOST} more"] if len(names) > MOST else []
-    listed = [*(["their git history"] if history else []), *names[:MOST], *more]
+    rest = [f"and {len(names) - MOST} more"] if len(names) > MOST else []
+    listed = [*(["their git history"] if history else []), *names[:MOST], *rest]
     said = BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
+    texts = any(why == "gone" and kind(name) == "written" for name, why in back.items())
+    said += more or (gone.AWAY.format(top=path_word(place.top)) if texts else "")
     said += KEPT.format(folder=lay) if lay else ""
     return said + (history if history != past.LOST else "")
 
@@ -52,7 +57,7 @@ class Turn:
 
     def __init__(self, place, step):
         self.place, self.store, self.step = place, place.store, step
-        self.lay = ""  # the folder that holds what lay there
+        self.lay, self.away, self.open = "", [], ""  # where what lay there is kept; what records_witness_gone says
         self.disk = on_disk(place.top)
         self.refs = self.opened()
         made = past.ready(place.top, place.ident)
@@ -81,13 +86,6 @@ class Turn:
         """Commit changes to the copy, after its last commit."""
         self.store.save(self.step, changes, self.refs.get(RECORDS))
         self.refs[RECORDS] = self.store.refs()[RECORDS]
-
-    def dropped(self, names):
-        """Return the names whose removal was committed in the records' own git since the last look."""
-        if not names or not self.was or self.was == self.now:
-            return set()
-        out = self.store.git("diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", self.was, self.now)
-        return set(names) & {os.fsdecode(name) for name in out.split(b"\0")}
 
     def run_there(self, name):
         """Say whether the `.run/` a working file belongs to is there: then a file that is not was moved or deleted by
@@ -120,10 +118,10 @@ class Turn:
         if RECORDS not in self.refs:
             return {}
         why = self.differing()
-        away = self.dropped([name for name, one in why.items() if one == "gone" and kind(name) != "program"])
-        why = {name: one for name, one in why.items() if name not in away}
-        if away:
-            self.save({name: None for name in away})
+        gone.stashed(self, why)
+        if lost := [name for name, one in why.items() if one == "gone"]:
+            self.away, self.open = gone.settled(self, lost)
+            why = self.differing()
         if found := {name: self.disk[name] for name in why if self.disk.get(name) is not None}:
             self.lay = self.store.new_found()
             for name, data in found.items():
@@ -180,7 +178,8 @@ def looked(home, path, step="", edit=None, later=False):
             for name, data in sorted(changes.items()):
                 put_file(place.top, name, data)
             turn.noted()
-        return place.store.told(words(place, back, turn.history, turn.lay), later)
+        said = [*turn.away, words(place, back, turn.history, turn.lay, turn.open)]
+        return place.store.told("\n".join(one for one in said if one), later)
 
 
 def held(home, path, later=False):
