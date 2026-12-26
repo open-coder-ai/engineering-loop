@@ -173,7 +173,7 @@ if [ ! -f "$GATE" ]; then
     if on_loop_branch || on_project_branch; then exit 1; fi
     exit 0
   else
-    case "$0" in *commit-msg) grep -qF "__MARK__" "${0%commit-msg}pre-commit" 2>&1 && exit 0;; esac
+    case "$0" in *commit-msg) grep -qsF "__MARK__" "${0%commit-msg}pre-commit" 2>&1 && exit 0;; esac
     echo "engineering-loop: the guard is gone (plugin removed or moved), so nothing was checked; to remove the" \\
       "loop's hooks, delete pre-commit, commit-msg, pre-merge-commit and pre-push in ${0%/*}" >&2
     exit 0

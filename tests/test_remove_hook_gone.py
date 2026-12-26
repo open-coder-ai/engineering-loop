@@ -58,7 +58,7 @@ class GuardGone(unittest.TestCase):
             run_env = {key: value for key, value in run_env.items() if key != "CLAUDE_CONFIG_DIR"}
         done = subprocess.run([SH, f".git/hooks/{name}"], cwd=repo, env=run_env, capture_output=True, text=True,
                               check=False)
-        return done.returncode, done.stderr.splitlines()
+        return done.returncode, (done.stdout + done.stderr).splitlines()
 
     def test_a_gone_guard_lets_every_branch_through_with_one_line_that_says_how_to_remove_the_hook(self):
         for branch in BRANCHES:
@@ -77,6 +77,11 @@ class GuardGone(unittest.TestCase):
         done = subprocess.run([SH, ".git/hooks/commit-msg"], cwd=repo, env={**os.environ, "HOME": self.home},
                               capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_a_commit_message_hook_on_its_own_prints_the_one_line_and_nothing_else(self):
+        code, lines = self.run_hook(self.gone, name="commit-msg")
+        self.assertEqual((code, len(lines)), (0, 1), lines)
+        self.assertNotIn("grep", lines[0])
 
     def test_a_guard_in_another_version_of_the_same_cache_runs_instead(self):
         cache = os.path.join(self.top, "elsewhere", "plugins", "cache", "market", "engineering-loop")
