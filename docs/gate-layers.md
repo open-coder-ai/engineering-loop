@@ -1155,7 +1155,11 @@ a branch origin lacks is refused, every other refusal stands). The gate runs in 
   knows nothing of is left alone, so the plugin installed account-wide takes no pull request or issue write from an
   agent's other repos), because no agent reviews, comments on, closes or reopens a pull request, it refuses exactly
   these gh writes, each with a message that says a person does it. An approval (`gh pr review --approve`, an API review
-  with `event=APPROVE`) is refused in every folder:
+  with `event=APPROVE`) is refused in every folder. The same scope holds for release, gist, workflow, publish and
+  `claude` control commands. In a folder the loop does not know, on a branch not named `loop/*` or `project/*`, a
+  command is judged as in a linked repo when it names one (a path into it, its `OWNER/NAME`), starts from or changes
+  into a known folder, or builds the folder or repository it acts on at run time. Best effort: a linked repo named in
+  another way (inside another program's code, say) is not seen:
   - `gh pr review` in every form (`--comment`, `--request-changes`, `--approve` or `-a`, or none; `--approve=<value>` is
     an approval for every value except the six false spellings of Go's ParseBool: 0, f, F, FALSE, false, False), a `gh api` write to
     `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
