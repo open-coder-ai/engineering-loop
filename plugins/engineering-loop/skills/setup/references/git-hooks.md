@@ -17,5 +17,5 @@ pushed, by any program, so they are the local enforcement; recommend them. They 
   refuses a message with a model co-author trailer or an agent-session link on any branch. When the plugin moves to
   another version they find it there. Where it is gone they say so in one line and let git go on; where it is there
   without its gate they refuse on a `loop/` branch, and the person runs install again.
-- Taking the loop out is the person's step: `onboard.py remove` (hooks, exclude line, saved link; `--notes` for the
-  notes folder) or `loop_gate.py git-hooks remove` (the hooks alone). Run it only when they ask; the app asks them.
+- Taking the loop out is the person's step: `onboard.py remove` (hooks, saved link; `--notes` for the
+  notes folder and its exclude line) or `loop_gate.py git-hooks remove` (the hooks alone). Run it only when they ask; the app asks them.

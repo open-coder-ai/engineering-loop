@@ -46,8 +46,6 @@ def plan(repo, notes):
     exclude = records_setup.exclude_file(root)
     found["exclude"] = exclude if records_setup.has_line(exclude) else ""
     found["takes"] = [f"the git hook {path}" for path in found["hooks"]]
-    if found["exclude"]:
-        found["takes"].append(f"the line {records_setup.LINE} in {exclude}")
     if found["links"]:
         found["takes"].append(f"this project's link in {os.path.join(loop_paths.home(), 'repos.json')}")
     found["leaves"] += [f"the hook {path}: {why}" for path, why in left]
@@ -58,10 +56,15 @@ def plan(repo, notes):
             found["notes"] = inside
             found["takes"].append(f"the notes folder {inside} with every record in it")
         else:
-            found["leaves"].append(f"the notes folder {inside}" + (f": {why}" if why else (
-                " (--notes deletes it): git will show it as untracked, so do not commit it by accident, and a later "
-                "setup will not take it over")))
-    found["leaves"] += [f"the notes repository {path} (outside the project)" for path in sorted(specs)
+            found["leaves"].append(f"the notes folder {inside}" + (
+                f": {why}" if why else " (--notes deletes it): a later setup will not take it over"))
+    # the line that keeps the notes out of every commit goes only with them (or where there is no folder for it)
+    if found["exclude"] and os.path.lexists(inside) and not found["notes"]:
+        found["leaves"].append(f"the line {records_setup.LINE} in {exclude}: it keeps the notes out of your commits")
+        found["exclude"] = ""
+    elif found["exclude"]:
+        found["takes"].append(f"the line {records_setup.LINE} in {exclude}")
+    found["leaves"] +=[f"the notes repository {path} (outside the project)" for path in sorted(specs)
                         if os.path.realpath(path) != os.path.realpath(inside) and os.path.isdir(path)]
     found["leaves"].append("your commits, branches and code")
     found["leaves"].append(f"the loop's own folder {loop_paths.home()} and the plugin itself (claude plugin "

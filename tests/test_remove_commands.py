@@ -141,12 +141,17 @@ class OnboardRemove(SetUp):
         code, out, asked = self.person("remove", "--repo", self.project)
         self.assertEqual((code, len(asked)), (0, 1), out)
         takes, leaves = out.split("leaves:", 1)
-        for said in ("pre-commit", "pre-merge-commit", "/.engineering-loop/", "repos.json"):
+        for said in ("pre-commit", "pre-merge-commit", "repos.json"):
             self.assertIn(said, takes)
+        self.assertNotIn("/.engineering-loop/", takes)
         self.assertIn(self.notes, leaves)
-        self.assertIn("untracked", leaves)
+        self.assertIn(f"the line /.engineering-loop/ in {self.exclude}", leaves)
         self.assertEqual(self.hooks_there(), [])
-        self.assertNotIn(".engineering-loop", self.text(self.exclude))
+        self.assertIn("/.engineering-loop/", self.text(self.exclude))
+        subprocess.run(["git", "-C", self.project, "add", "."], check=True, env={**os.environ, **self.env})
+        staged = subprocess.run(["git", "-C", self.project, "diff", "--cached", "--name-only"], capture_output=True,
+                                text=True, check=True, env={**os.environ, **self.env}).stdout
+        self.assertNotIn(".engineering-loop", staged)
         self.assertEqual(self.links(), {})
         self.assertTrue(os.path.isdir(self.notes))
         code, out, _ = run_script("onboard.py", "status", "--repo", self.project, env=self.env)
@@ -160,6 +165,8 @@ class OnboardRemove(SetUp):
         code, out, _ = self.person("remove", "--repo", self.project, "--notes")
         self.assertEqual(code, 0, out)
         self.assertFalse(os.path.exists(self.notes))
+        self.assertIn(f"the line /.engineering-loop/ in {self.exclude}", out.split("leaves:", 1)[0])
+        self.assertNotIn(".engineering-loop", self.text(self.exclude))
         self.assertEqual(self.text(mine), "x = 1\n")
         log = subprocess.run(["git", "-C", self.project, "log", "--all", "--format=%s"], capture_output=True,
                              text=True, check=True, env={**os.environ, **self.env}).stdout

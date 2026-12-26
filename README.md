@@ -27,7 +27,7 @@ To update, in a terminal, then restart Claude Code:
     claude plugin marketplace update engineering-loop
     claude plugin update engineering-loop@engineering-loop
 
-**Remove.** First, in your project: `python3 <plugin-folder>/scripts/onboard.py remove` (the plugin's folder is under `~/.claude/plugins/cache/`). It says what it takes away and what it leaves, asks once, and removes all of it or none: the loop's unchanged git hooks, the `/.engineering-loop/` line in `.git/info/exclude` and the project's saved link; an agent can run it only after your Allow. What stays: your code, commits, branches and pull requests; the notes folder, which git then shows as untracked (`--notes` deletes it), and a `<project>-specs` folder; a git hook you changed or wrote; `~/.engineering-loop/`. A hook of the loop left after the plugin's files are gone lets git go on and says how to delete it. Then the plugin itself, in a terminal:
+**Remove.** First, in your project: `python3 <plugin-folder>/scripts/onboard.py remove` (the plugin's folder is under `~/.claude/plugins/cache/`). It says what it takes away and what it leaves, asks once, and removes all of it or none: the loop's unchanged git hooks and the project's saved link; an agent can run it only after your Allow. What stays: your code, commits, branches and pull requests; the notes folder and its line in `.git/info/exclude`, which keeps it out of your commits (`--notes` deletes both), and a `<project>-specs` folder; a git hook you changed or wrote; `~/.engineering-loop/`. A hook of the loop left after the plugin's files are gone lets git go on and says how to delete it. Then the plugin itself, in a terminal:
 
     claude plugin uninstall engineering-loop@engineering-loop
 
