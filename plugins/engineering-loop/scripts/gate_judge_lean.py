@@ -198,7 +198,8 @@ def said_findings(repo, run, branch, titles, bodies):
     import lean_end  # here: it is read only where a lean run is judged
 
     for body in bodies:
-        block = lean_end.block(facts, lean_record.get(run, "choice"), lean_record.get(run, "reader"))
+        who = lean_end.seen(run, lean_record.get(run, "choice"))
+        block = lean_end.block(facts, who, lean_record.get(run, "reader"))
         if body is None or facts["tree"] != tree_of(repo, f"refs/heads/{branch}") or not holds(body, block):
             return ["lean: the pull request's text does not hold this tree's end block, once and unchanged; run "
                     "`lean_step.py next`, which prints the block, and leave it as it is"]

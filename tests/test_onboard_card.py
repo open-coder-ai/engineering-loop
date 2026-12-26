@@ -58,7 +58,7 @@ class Light(Card):
         self.assertIn(f"| My notes: request, points, test results | {INSIDE} |", text)
         self.assertIn(f"`{self.home}`".replace("\\", "/"), text)
         self.assertRegex(text, r"\*\*Tests:\*\* `python3? -m unittest discover -s tests`, run once")
-        self.assertNotIn("80", text)
+        self.assertNotIn("80", text.replace(self.home.replace("\\", "/"), ""))  # a made-up name may hold it
         self.assertNotIn("__", text)
         self.assertLessEqual(len(text.split()), 250)
         self.assertEqual(out.count("?"), text.count("?"), "one question, the card's")
@@ -149,6 +149,7 @@ class Later(Card):
 
     def test_the_build_step_says_branch_tests_and_notes_and_asks_nothing(self):
         self.assertEqual(self.onboard("run", "--short", "--no-models", "--git-hooks", "yes")[0], 0)
+        self.env = {**self.env, "CLAUDE_CODE_SESSION_ID": "a-later-session", "CLAUDE_CODE_ENTRYPOINT": ""}
         code, out = self.first()
         path = named(out, "points.md")
         write(os.path.dirname(path), "points.md", "Request:\nMake a slug.\nP1: Make a slug.\nFiles: slug.py\n"
@@ -157,7 +158,7 @@ class Later(Card):
         self.assertEqual(code, 0, out)
         self.assertIn("  - Branch: `loop/slug-words`; your `main` branch stays as it is.\n", out)
         self.assertRegex(out, r"  - Tests: new ones for the request, then `python3? -m unittest .*`, in a clean copy\.\n")
-        self.assertIn(f"  - My notes: {INSIDE}. To change this: edit ", out)
+        self.assertIn(f"  - My notes: {INSIDE}.\n", out)
         self.assertNotIn(TITLE, out)
         self.assertEqual(self.onboard("card", "--again", "--name", "slug-words")[1].count("\n"), 3)
 

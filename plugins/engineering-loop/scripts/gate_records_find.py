@@ -24,10 +24,14 @@ def spells(word):
     return any(fnmatch.fnmatch(FOLDER, part) and SAYS.search(part) for part in re.split(r"[/\\]", word))
 
 
+ANY_CASE = ("-iname", "-ipath", "-iwholename")
+
+
 def aimed(tokens):
     """Say whether a find names the records folder, other than to leave it out."""
     for index, token in enumerate(tokens[1:], 1):
         before = tokens[max(index - 2, 0):index]
+        token = token.lower() if before[-1:] and before[-1] in ANY_CASE else token
         left_out = before[-1:] and before[-1] in PATTERNS and (
             before[0] in ("!", "-not", "\\!") or tokens[index + 1:index + 2] == ["-prune"])
         if (FOLDER in token or not token.startswith("-") and spells(token)) and not left_out:

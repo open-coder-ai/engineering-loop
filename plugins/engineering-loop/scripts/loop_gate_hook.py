@@ -1,5 +1,4 @@
-"""Judge a shell command and a pre-tool hook event: judge, judged, hook, hook_judged, hook_event_judged and refuse (H5
-split of loop_gate.py)."""
+"""Judge a shell command and a pre-tool hook event, and answer the hook (H5 split of loop_gate.py)."""
 import json
 
 import gate_mcp_lean
@@ -25,7 +24,7 @@ from gate_shell_split import without_heredocs
 from gate_unlinked import powershell_names_known, powershell_paths, unlinked_refusal
 from loop_gate_hookio import (
     FILE_TOOLS, accepts_config, POWERSHELL_REFUSAL, bootstrap_answer, file_judged, path_values, person_step_answer,
-    websocket_monitor,
+    say_waiting, websocket_monitor,
 )
 from loop_gate_judge import Judge
 from loop_md import stdin_text
@@ -237,6 +236,7 @@ def hook_event_judged(payload=None):
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
         refuse(reason, repo, payload, ["timeout"] if timed_out else gate_seen.rule_ids(reason) or ["gate-refusal"])
+    say_waiting(payload, reason)
     return 0
 
 

@@ -6,7 +6,7 @@ import re
 from types import SimpleNamespace
 
 import lean_place
-from lean_client import client, start, table
+from lean_client import TOUCHES, client, start, table
 from lean_rule_files import linked_out, rule_names
 import model_choice
 import onboard_detect
@@ -14,7 +14,6 @@ from loop_md import clean_text, read_text, write_atomic
 from onboard_rules import settings_commands
 
 AGENT = "coder-agent"
-CHANGE = " To change it: add --model-write [name], or write it on the settings file's Models line."
 
 
 def shown_path(*parts):
@@ -105,12 +104,12 @@ def not_small(points, files, touches):
     areas = [one.strip() for item in said for one in item.split(",") if one.strip().lower() not in ("", "none")]
     count = len({one.strip() for one in files or () if one.strip()})
     if areas:
-        return "it touches " + ", ".join(areas)
+        return " and ".join(dict.fromkeys(TOUCHES.get(one, "it touches " + one) for one in areas))
     if len(points) > most["points"]:
-        return f"{len(points)} points"
+        return f"it has {len(points)} points"
     if not count:
-        return "no files named"
-    return f"{count} files" if count > most["files"] else ""
+        return "no file is named yet"
+    return f"it changes {count} files" if count > most["files"] else ""
 
 
 def choose(points, files, touches, settings, flags, session_model, client_name=None):
@@ -120,16 +119,14 @@ def choose(points, files, touches, settings, flags, session_model, client_name=N
     named = named_model(settings, flags)
     model = named or default_model("small" if small else "middle", client_name)
     who = "self" if not model or same_model(model, session_model) else "helper"
-    size = "Small" if small else reason[0].upper() + reason[1:]
+    size = "A small task" if small else f"Not a small task ({reason})"
     if named:
         why = f"You named {named}: " + ("this session runs it and builds." if who == "self" else "it builds.")
-    elif not model:
-        why = f"{size}: this session's own model builds."
     elif who == "self":
-        why = f"{size}: this session already runs the {'small' if small else 'middle'} model and builds."
+        why = f"{size}: this session builds it itself."
     else:
-        why = "Small: the small model builds." if small else f"The middle model builds: {reason}."
-    return {"small": small, "model": model, "who": who, "why": why + CHANGE}
+        why = f"{size}: a helper on the model {model} builds it."
+    return {"small": small, "model": model, "who": who, "why": why}
 
 
 def run_lines(ctx, label, key):

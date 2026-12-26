@@ -65,3 +65,20 @@ Notes on what each source does not settle:
 - OpenCode has no prompt, so an `ask` answer of the gate is thrown as a refusal with the prompt's text.
 - Tools the adapter does not name (a read, a search, an agent's own tool) pass through as a call with no command: they are
   not judged, as in the Claude Code hook, whose matcher names only the shell and file-writing tools.
+
+## What the program tells the person itself
+
+A small run leaves the lines the person should read before the work (its branch, its tests, where its notes lie, who
+builds) in the loop's home. The next hook of the session hands them out once, the gate's or the one that records a
+helper's start, as `systemMessage`: a field for the person, not for the model. A refusal or a question goes out alone,
+and a helper's own call hands out nothing. The lines count as shown only where the client is known to show them; everywhere else the run's last
+message holds what the lead did not write to the person.
+
+- Claude Code in a terminal: the message (code.claude.com/docs/en/hooks, "Warning message shown to the user", read 2026-12-25). Counts as shown.
+- Claude Code's desktop app and remote sessions: nothing, by a report on version 2.1.209 (anthropics/claude-code issue 77518, closed as a duplicate); not tried here. Does not count.
+- Claude Code in VS Code: not known. Does not count.
+- `claude -p`: only a line of its JSON stream, by the same page. Does not count.
+- Codex: a warning, by its hooks page as a web search quoted it (2026-12-25); not tried, and not used: the lines are left by Claude Code's session id. Does not count.
+- Cursor, Copilot, the others: the sources above name no message beside an allowed call; not used. Does not count.
+
+The client is read from `CLAUDE_CODE_ENTRYPOINT`, which is `cli` in a terminal. Any other value, or none, does not count.

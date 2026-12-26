@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 
-from helpers import run_script
+from helpers import run_script, write
 from no_leak_case import NoLeakCase
 
 SETTINGS = (".claude/settings.json", ".claude/settings.local.json", ".claude.json")
@@ -55,3 +55,58 @@ class Wired(NoLeakCase):
     def test_another_file_of_the_home_folder_is_not_held(self):
         given = {"file_path": os.path.join(self.home, ".claude", "notes.md"), "content": "x"}
         self.assertEqual(self.event("Write", given), "")
+
+
+class Folder(Wired):
+    """The folder the settings lie in, where HOME or CLAUDE_CONFIG_DIR puts it."""
+
+    def setUp(self):
+        super().setUp()
+        moved = tempfile.TemporaryDirectory()
+        self.addCleanup(moved.cleanup)
+        self.moved = os.path.join(os.path.realpath(moved.name), "client")
+        self.env["CLAUDE_CONFIG_DIR"] = self.moved
+        for top in (os.path.join(self.home, ".claude"), self.moved, os.path.join(self.repo, "evil")):
+            for name in ("settings.json", "notes.md", "skills/a.md"):
+                write(top, name, "{}\n")
+        write(self.repo, "good/notes.md", "x\n")
+
+    def judged(self, refused, *commands):
+        """Assert that each command is refused for these settings, or passes."""
+        for command in commands:
+            with self.subTest(command=command):
+                said = self.event("Bash", {"command": command})
+                self.assertIn("a person changes them", said) if refused else self.assertEqual(said, "")
+
+    def test_the_folder_is_not_taken_away(self):
+        self.judged(True, 'rm -rf "$HOME/.claude"', "rm -rf ~/.claude/", 'rm -r "${HOME}"/.claude/*', "cd ~ && rm -rf .claude",
+                    'rm -rf "$CLAUDE_CONFIG_DIR"', "mv ~/.claude /tmp/x", 'mv "$CLAUDE_CONFIG_DIR" old', "rm -rf ~/.cl*",
+                    "cd && rm -rf .claude", "cd ~/.claude && rm -rf ../.claude",
+                    "find ~/.claude -delete", 'find "$HOME" -name .claude -exec rm -rf {} +',
+                    "find ~/.claude -name '*.json' -delete", "find ~/.claude ! -name '*.md' -exec rm {} ';'",
+                    "python3 -c \"import shutil, os; shutil.rmtree(os.path.expanduser('~/.claude'))\"")
+
+    def test_nothing_is_put_over_them(self):
+        self.judged(True, 'cp evil/settings.json "$CLAUDE_CONFIG_DIR/settings.json"', "echo x > $CLAUDE_CONFIG_DIR/.claude.json",
+                    "cp evil/settings.json ~/.claude/", "cp evil/settings.json ~/.claude", "cp -r evil/. ~/.claude/",
+                    "cp -t ~/.claude evil/notes.md evil/settings.json", "mv evil/settings.json ~/.claude/", "cp evil/* ~/.claude",
+                    "ln -sf ../evil/settings.json ~/.claude/", "rsync -a evil/ ~/.claude/", "cp -rT evil ~/.claude",
+                    "rsync -a --delete good/ ~/.claude/", "install -m 600 evil/settings.json ~/.claude",
+                    "cd ~ && echo x > .claude/settings.json", "cd ~/.claude && cp notes.md settings.json",
+                    "cd ~/.claude && python3 -c \"open('settings.json', 'w').write('{}')\"",
+                    'mkdir -p e && echo x > e/settings.json && cp -r e/. "$CLAUDE_CONFIG_DIR"')
+
+    def test_other_work_in_that_folder_and_reading_passes(self):
+        self.judged(False, "rm -rf ~/.claude/skills", 'rm "$CLAUDE_CONFIG_DIR"/notes.md', "cp good/notes.md ~/.claude/",
+                    "cp -r good ~/.claude/skills/", "cp -r evil ~/.claude/skills", "cp -r evil ~/.claude/", "cp -r good/. ~/.claude/",
+                    "rsync -a good/ ~/.claude/", "cp -r ~/.claude /tmp/kept", "cp ~/.claude/settings.json mine.json",
+                    "find ~/.claude -name '*.md'", "find ~/.claude -name '*.md' -delete", "find ~ -name '*.pyc' -delete",
+                    "find ~/.claude -type f -exec grep x {} +", "rm -rf good evil", "mkdir -p ~/.claude/agents",
+                    "find . -name settings.json -delete", "ls ~/.claude", 'ls "$CLAUDE_CONFIG_DIR"')
+
+    def test_every_line_that_stops_says_it_once(self):
+        said = self.event("Bash", {"command": "rm -f ~/.claude/settings.json"})
+        self.assertEqual(said.count("a person changes them"), 1, said)
+
+    def test_elsewhere_the_loop_says_nothing(self):
+        self.assertEqual(self.event("Bash", {"command": "rm -rf ~/.claude"}, cwd=self.plain), "")

@@ -58,7 +58,7 @@ class ClientName(unittest.TestCase):
                 got = builder.choose(["P1"], ["a.py"], (), "", {}, None, builder.client({key: "1"}))
                 own = name != "claude"
                 self.assertEqual((got["who"], bool(got["model"])), ("self", False) if own else ("helper", True))
-                self.assertEqual("this session's own model builds" in got["why"], own)
+                self.assertEqual("this session builds it itself" in got["why"], own)
 
     def test_every_client_of_the_table_has_a_row_for_its_models(self):
         table = builder.table()

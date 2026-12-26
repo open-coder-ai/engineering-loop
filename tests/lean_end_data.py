@@ -41,5 +41,5 @@ CHANGED = facts(signals=["old-test"], old_tests={
     "changed": [{"test": "tests/test_old.py::test_b", "how": "altered", "point": "P2"},
                 {"test": "tests/test_old.py::test_c", "how": "removed", "point": "P2"}]})
 
-SMALL = {"small": True, "model": "haiku", "who": "helper", "why": "few files"}
+SMALL = {"small": True, "model": "haiku", "who": "helper", "ran": True, "why": "few files"}
 MIDDLE = {"small": False, "model": "sonnet", "who": "self", "why": "public interface"}

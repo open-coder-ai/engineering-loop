@@ -54,6 +54,9 @@ def say_end(plan, later, no_models, settings):
         slow = str(lint.get("said", "")).startswith("did not finish")
         how = "did not finish in setup's try" if slow else "fails today"
         print(f"The lint command `{lint['command']}` {how}; it is kept.\nDO: tell the person once.")
+    if no_models:
+        import lean_said
+        lean_said.card_seen(plan["root"])
     if no_models:  # the person sees the commands here, so the first run says nothing
         import lean_commands  # here: its imports lead back to this module
         with open(settings, encoding="utf-8") as handle:

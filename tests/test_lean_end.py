@@ -61,8 +61,8 @@ class Block(unittest.TestCase):
         self.assertIn("Nobody but the author read this change.", "\n".join(self.lines(data.DONE)))
         self.assertIn("found nothing to fix", read())
         row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
-        self.assertIn("still open: export.py:3 an empty date crashes", read([row]))
-        self.assertIn("left 1 note(s)", read([dict(row, level="NOTE")]))
+        self.assertIn("still open:\n  - export.py:3 with `''`: an empty date crashes", read([row]))
+        self.assertRegex(read([dict(row, level="NOTE")]), r"found nothing that stops it\. Its notes:\n  - \S+:\d+ ")
         self.assertIn("Nobody but the author read this change: no reply was seen", read(state="not-read",
                                                                                     why="no reply was seen"))
         self.assertIn("Nobody but the author read", read(state="asked"))
@@ -85,15 +85,14 @@ class Block(unittest.TestCase):
     def test_a_repaired_finding_of_the_reader_is_named(self):
         row = {"level": "BLOCK", "file": "export.py", "line": 3, "says": "an empty date crashes", "input": "''"}
         held = {"state": "read", "rows": [], "looks": 2, "why": "", "tree": "", "repaired": [row]}
-        line = ("The reader found 1 thing to fix: export.py:3 an empty date crashes; it was repaired and the tests "
-                "ran again.")
+        line = "The reader found 1 thing to fix; it was repaired and the tests ran again:"
         said = self.lines(data.DONE, reader=held)
         self.assertIn("- " + line, said)
         self.assertNotIn("found nothing to fix", "\n".join(said))
         self.assertEqual(lean_end.refused(line, data.DONE), [])
         two = "\n".join(self.lines(data.DONE, reader={**held, "repaired": [row, dict(row, line=9)]}))
-        self.assertIn("found 2 things to fix: export.py:3", two)
-        self.assertIn("they were repaired and the tests ran again.", two)
+        self.assertIn("  - export.py:3 with `''`: an empty date crashes\n  - export.py:9 ", two)
+        self.assertIn("found 2 things to fix; they were repaired and the tests ran again:", two)
         later = self.lines(data.DONE, reader={**held, "state": "earlier", "looks": 0})
         self.assertIn("- " + line, later)
         self.assertIn("- Nobody but the author read this change.", later)
@@ -120,8 +119,8 @@ class Block(unittest.TestCase):
     def test_a_model_the_person_named_is_theirs_and_no_name_says_nothing_wrong(self):
         with mock.patch.object(lean_end_who, "builder_models",
                                lambda size: [{"small": "haiku", "middle": "sonnet"}[size]]):
-            named = {"small": True, "model": "haiku", "why": "You named haiku: it builds. To change: one word."}
-            self.assertIn("Built by the model you chose.", "\n".join(self.lines(data.DONE, named)))
+            named = {"small": True, "model": "haiku", "who": "helper", "ran": True, "why": "You named haiku: it builds. To change: one word."}
+            self.assertIn("Built by a helper on the model you chose.", "\n".join(self.lines(data.DONE, named)))
             own = {"small": True, "model": "", "why": "Small: this session's own model builds."}
             self.assertNotIn("Built by", "\n".join(self.lines(data.DONE, own)))
 
@@ -135,8 +134,8 @@ class Block(unittest.TestCase):
         said = "\n".join(self.lines(facts))
         for wanted in ("extra.py", "New packages: leftpad (package.json).", "Not checked for new packages: go.mod",
                        "Already failing before this change: t::old.", "The lint check fails. 2 errors",
-                       "The project's own rules refuse part of the change", "b.py:2: forbidden",
-                       "Built by the small model.", "taken for a small task, but it changes what others build on"):
+                       "the project's own rules refuse part of the change", "b.py:2: forbidden",
+                       "Built by a helper on a quick, inexpensive model, as this is a small task.", "taken for a small task, but it changes what others build on"):
             self.assertIn(wanted, said)
         self.assertNotIn("a.py:1: odd", said)
 
@@ -145,11 +144,11 @@ class Block(unittest.TestCase):
         self.assertEqual(self.lines(facts)[1], "All 5 points done and shown.")
 
     def test_who_built_does_not_hang_on_the_process_that_asks(self):
-        for model, name in (("haiku", "small"), ("sonnet", "middle")):
+        for model, name in (("haiku", "small"), ("sonnet", "stronger")):
             with mock.patch.object(lean_end_who, "builder_models",
                                    lambda size: [{"small": "haiku", "middle": "sonnet"}[size]]):
-                said = "\n".join(self.lines(data.DONE, {"small": name == "small", "model": model}))
-            self.assertIn(f"Built by the {name} model.", said)
+                said = "\n".join(self.lines(data.DONE, {"small": name == "small", "model": model, "who": "helper", "ran": True}))
+            self.assertRegex(said, rf"Built by a .*\b{name}\b")
 
     def test_no_model_name_and_no_word_of_our_process(self):
         for facts in (data.DONE, data.OPEN, data.BROKEN, data.SLOW, data.SECRET):
@@ -187,11 +186,10 @@ class Texts(LeanCase):
     """body() and last_words()."""
 
     def test_the_body_holds_the_block_unchanged_and_is_publishable(self):
-        self.points(assumed="the dates are UTC; everything works")
         self.ctx.flags = {"issue": 7}
-        self.record["facts"] = data.OPEN
+        self.record["facts"] = {**data.OPEN, "assumed": ["the dates are UTC; everything works"]}
         body = lean_end.body(self.ctx)
-        self.assertIn(lean_end.block(data.OPEN, data.SMALL, None), body)
+        self.assertIn(lean_end.block(self.record["facts"], lean_end.seen(self.ctx.spec, data.SMALL), None), body)
         self.assertIn("Closes #7", body)
         self.assertNotIn("everything works", body)  # an assumption that says more than was checked is left out
         self.assertNotIn(self.repo, body)
@@ -199,8 +197,10 @@ class Texts(LeanCase):
         self.assertEqual(gate_pr_text.findings(["--body", body], self.repo, ""), [])
 
     def test_an_honest_assumption_stays(self):
-        self.points(assumed="dates are read as UTC")
-        self.assertIn("dates are read as UTC", lean_end.body(self.ctx))
+        self.points(assumed="noted before the work")
+        self.record["facts"] = {**data.DONE, "assumed": ["dates are read as UTC"]}
+        self.assertIn("- Assumed: Dates are read as UTC.", lean_end.body(self.ctx))
+        self.assertNotIn("noted before", lean_end.body(self.ctx))
 
     def test_the_title_fits_a_quoted_word(self):
         self.points("Add the user's `--since` filter; rm -rf")

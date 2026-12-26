@@ -176,10 +176,11 @@ def post(call, args):
 
 
 def notice(text, code=0):
-    """Print the one line a person sees, as the hook's systemMessage, and return the exit code."""
+    """Print what a person sees, as the hook's systemMessage, and return the exit code. A refused start brings nothing
+    else, and what waits for the person goes on waiting."""
     if code == 2:
         print(f"run-log hook: {text}", file=sys.stderr)
-    else:
+    elif not back.handed_out(text) and text:
         print(json.dumps({"systemMessage": text}))
     return code
 
@@ -202,8 +203,9 @@ def main(argv=None, stdin=None):
         return 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     closed = back.close_finished(call, sys.modules[__name__])
+    back.STARTS = call if event == ["pre"] else {}
     if event == ["stop"] or fields is None:  # a call that is not a loop agent's: nothing of its own to record
-        return notice("; ".join(closed)) if closed else 0
+        return notice("; ".join(closed))
     label = f"[{fields.get('stage', '?')}] {short(fields.get('agent', '?'))}"
     try:
         missing = [key for key in ("spec", "stage", "agent") if key not in fields]

@@ -6,6 +6,9 @@ from loop_md import read_text
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = "engineering-loop"
+# what the areas of a `Touches:` line mean to a person
+TOUCHES = {"public": "it changes what others build on", "data": "it touches stored data",
+           "security": "it touches security", "package": "it changes packages"}
 
 
 def table(name="lean.json"):

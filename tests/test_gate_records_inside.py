@@ -4,6 +4,7 @@ import os
 import shutil
 import sys
 import unittest
+from unittest import mock
 
 import records_known
 from helpers import SCRIPTS, run_script, write
@@ -11,6 +12,7 @@ from test_lean_gate import LeanBase
 
 sys.path.insert(0, SCRIPTS)
 import gate_folders  # noqa: E402
+import gate_shell_words  # noqa: E402
 import gate_records_inside as rules  # noqa: E402
 
 FOLDER = ".engineering-loop"
@@ -132,6 +134,7 @@ class Sweeping(Inside):
 
     def test_what_is_aimed_at_them_is_refused(self):
         self.refuses(f"find . -path './{FOLDER}/*' -delete", f"find . -name {FOLDER} -exec rm -rf {{}} +",
+                     "find . -iname .ENGINEERING-LOOP -exec rm -rf {} +", "find . -ipath './.Engineering-Loop/*' -delete",
                      "find . -name '.e*' -exec rm -rf {} +", "find . -name '[.]engineering-loop' -exec rm -rf {} +",
                      f"find . -type f -exec cp x {FOLDER}/a \\;",
                      f"find {FOLDER} -name '*.json' -delete", "rm -rf .e*", "find . -name '*engineering-loop' -exec rm -rf {} +",
@@ -140,7 +143,7 @@ class Sweeping(Inside):
                      f"rsync -a --delete --delete-excluded --exclude={FOLDER} ../other/ .")
 
     def test_what_only_sweeps_near_them_passes(self):
-        self.passes('shopt -s dotglob; rm -rf "$PWD"/*', "find . -mindepth 2 -name .git -exec rm -rf {} +",
+        self.passes('shopt -s dotglob; rm -rf "$PWD"/*', "shopt -s dotglob; rm -rf ./*", "find . -mindepth 2 -name .git -exec rm -rf {} +",
                     "find . -name '*' -type f -delete", "find . -name '.*' -delete", "find . -name '*p' -delete",
                     "rsync -a --delete --delete-excluded --exclude=node_modules ../other/ .",
                     "find . -path '*/.git/*' -delete")
@@ -167,7 +170,8 @@ class Sweeping(Inside):
         self.refuses("echo '' > .git/info/exclude", "rm .git/info/exclude", "truncate -s0 .git/info/exclude",
                      "echo x | tee .git/info/exclude", "sed -i '/engineering-loop/d' .git/info/exclude",
                      "cp /tmp/x .git/info/exclude", words="drops the line")
-        self.passes("echo build/ >> .git/info/exclude", "echo x | tee -a .git/info/exclude", "cat .git/info/exclude",
+        self.refuses("rm -rf .git/info", "rm -r .git/info/", "mv .git/info /tmp/x", words="drops the line")
+        self.passes("ls .git/info", "cp -r .git/info /tmp/x", "rm -rf .git/info/sparse", "echo build/ >> .git/info/exclude", "echo x | tee -a .git/info/exclude", "cat .git/info/exclude",
                     "sed -i s/a/b/ .git/info/exclude", f"printf '/{FOLDER}/\\nx\\n' > .git/info/exclude",
                     "echo exclude > notes.txt", "cp .git/info/exclude /tmp/x")
         for tool, given, refused in (
@@ -200,6 +204,27 @@ class Words(Inside):
         self.passes('made=$(mktemp -d); cp -r src "$made"/; ls "$made"',  # not $tmp: on Windows that is TMP
                     "mv src/*.pyc build/", "rm -f *.pyc", "rm -rf build/*",
                     "cp *.py src/", 'cp slug.py "$HOME/x"')
+
+    def test_a_name_of_the_environment_keeps_its_value(self):
+        """What a line gives a name does not win: the text of an assignment may stand where nothing runs it."""
+        above = os.path.dirname(self.home)
+        with mock.patch.dict(os.environ, {"WORK": above, "TMP": above}):
+            self.refuses('cp -r src "$WORK"/', 'WORK=$(mktemp -d); cp -r src "$WORK"/', 'TMP=$(mktemp -d); cp -r src "$TMP"/',
+                         'WORK="$(mktemp -d)"; cp -r src "${WORK}"/', 'WORK=`mktemp -d` && cp -r src "$WORK"/',
+                         'false && WORK=$(mktemp -d); cp -r src "$WORK"/', '(WORK=$(mktemp -d)); cp -r src "$WORK"/',
+                         "echo 'WORK=$(mktemp) '; cp -r src \"$WORK\"/", 'echo "WORK=$(mktemp) "; cp -r src "$WORK"/',
+                         'if x; then WORK=$(mktemp -d); fi; cp -r src "$WORK"/',
+                         "cat <<'E'\nWORK=$(mktemp)\nE\ncp -r src \"$WORK\"/")
+
+    def test_a_small_name_is_never_the_systems_in_capitals(self):
+        line = 'tmp=$(mktemp -d); cp -r src "$tmp"/; ls "$tmp"'
+        with mock.patch.dict(os.environ, {"TMP": os.path.dirname(self.home)}):
+            self.passes(line)
+            with mock.patch.object(gate_shell_words, "WINDOWS", True):
+                with mock.patch.dict(os.environ, {"tmp": os.path.dirname(self.home)}):  # as Windows answers
+                    self.passes(line)
+                self.assertIsNone(gate_shell_words.from_environment("Tmp"))
+                self.assertEqual(gate_shell_words.from_environment("TMP"), os.path.dirname(self.home))
 
     def test_a_word_that_spells_them_is_refused(self):
         self.refuses("rm -rf .e*", "rm -rf .*", f"rm -rf {FOLDER}", f"rm -rf \"$PWD/{FOLDER}\"", "rm -rf .eng$x",

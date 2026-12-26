@@ -206,3 +206,15 @@ def note_lead(call, spec_dir, quiet):
 
     if model:
         quiet(record, None)
+
+
+STARTS = {}  # the hook's input while a helper is about to start: its message brings what waits for the person
+
+
+def handed_out(text):
+    """Say whether the lines a run left for the person (lean_said) went out, with this hook's own line after them."""
+    try:
+        import lean_said
+        return bool(STARTS) and lean_said.hand_out(STARTS, text)
+    except Exception:  # noqa: BLE001 - the last message holds what was not shown
+        return False

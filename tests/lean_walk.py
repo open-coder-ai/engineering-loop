@@ -120,7 +120,7 @@ class LeanWalk(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": home.name}
-        self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name)  # the builder's models
+        self.env.update(CLAUDE_CODE_SESSION_ID="walk", CLAUDE_CONFIG_DIR=home.name, CLAUDE_CODE_ENTRYPOINT="")  # the builder's models
         stand_in(fake_gh(self, self.env), "gh", GH)
         for repo in (self.repo, self.specs):
             for name, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
@@ -225,8 +225,14 @@ class LeanWalk(RepoCase):
         self.put(named(out, "points.md"), POINTS.format(request=request, touches=touches))
 
     def build(self, out, folder=None, code=CODE, shown="P1: tests/test_slug.py::test_words\n"):
-        """Do the builder's work: code, test and shown.md."""
+        """Do the builder's work: code, test and shown.md. A helper the step orders is started as the client does it,
+        seen by the plugin's hook."""
         folder = folder or self.repo
+        if ordered := re.search(r"coder-agent, model (\S+),", out):
+            prompt = out[out.index("RUN-LOG: "):].split("\nNEXT: ")[0]
+            self.hook("run_log_hook.py", {"tool_name": "Agent", "tool_use_id": f"b{len(self.wrote)}", "tool_input": {
+                "subagent_type": "engineering-loop:coder-agent", "model": ordered[1], "prompt": prompt}}, "pre",
+                      folder=folder)
         write(folder, "slug.py", code)
         write(folder, "tests/test_slug.py", TEST)
         self.put(named(out, "shown.md"), shown)

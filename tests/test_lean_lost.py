@@ -155,7 +155,7 @@ class Gone(Swept):
 
     def test_the_run_folder_is_said_and_the_points_are_put_back(self):
         whole = self.swept("the run folders deleted", "checked", (BACK, "Put back: the points."))
-        self.assertEqual(1, whole.count("Put back:"))
+        self.assertEqual(1, whole.split("How this run was set up:")[0].count("Put back:"))
 
     def test_status_and_drop_say_it_and_write_nothing(self):
         self.until("built")

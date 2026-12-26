@@ -226,6 +226,7 @@ def keep_cut(repo, name, stood):
         base = clean_text(default)
         how = (f"bring that work into origin's {base} first (merge it, push it)" if git(repo, "remote").strip()
                else f"merge that work into {base} first")
-        lines += f"\nDO: if the request builds on them, ask the person: they {how}, or the run goes on without it."
+        lines += (f"\nDO: tell the person that first. If the request builds on them, ask the person: they {how}, or "
+                  "the run goes on without it.")
     spec = loop_paths.feature_dir(loop_paths.locate(repo), name)
     write_atomic(os.path.join(spec, ".run", SAID), f", cut from {start}\n{lines}")

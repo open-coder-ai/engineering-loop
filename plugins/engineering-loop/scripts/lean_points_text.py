@@ -57,3 +57,12 @@ def request_part(text):
         return ""
     first = first_point(lines)
     return "\n".join([lines[start][8:], *lines[start + 1:first if first is not None else len(lines)]]).strip()
+
+
+ASSUMED = re.compile(r"(?i)^Assumed:\s*(.*)$")
+
+
+def assumed_by_builder(text):
+    """Return what the builder says it settled by itself, one a line of shown.md; `none` is nothing."""
+    found = [match.group(1).strip() for line in text.splitlines() if (match := ASSUMED.match(line.strip()))]
+    return [one for one in found if one and one.lower().rstrip(".") != "none"]

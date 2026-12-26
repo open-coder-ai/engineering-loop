@@ -70,7 +70,7 @@ def wanted(points, facts, settings, flags):
     declared = [word.lower() for word in listed(points, "touches")]
     signals = [name for name in SIGNALS if name in declared or name in (facts.get("signals") or [])]
     if signals:
-        return f"the change touches {', '.join(signals)}"
+        return " and ".join(lean_client.TOUCHES.get(one, f"it touches {one}") for one in signals)
     return "the change holds more than a readme or the like, docs/ pages and new tests"
 
 

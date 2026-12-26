@@ -94,6 +94,10 @@ def line_dropped(tokens, folder, line=""):
     program = program_of(tokens) if tokens else ""
     for place in records.places():
         mine = os.path.realpath(exclude_file(os.path.dirname(place)))
+        if program in ("rm", "mv", "unlink", "rmdir") and any(
+                same(os.path.realpath(os.path.join(folder, word)), os.path.dirname(mine)) for word in tokens[1:]
+                if os.path.basename(word.rstrip("/")) == "info"):
+            return [LINE_GONE]
         words = [word for word in tokens[1:] if os.path.basename(word) == "exclude"
                  and same(os.path.realpath(os.path.join(folder, word)), mine)]
         if not words or FOLDER in line and program != "sed":

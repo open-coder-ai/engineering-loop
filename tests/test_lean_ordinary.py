@@ -1,5 +1,4 @@
 """A day's ordinary commands go through the gate's hook in a lean run: what is refused is named, one by one."""
-import os
 
 import lean_ordinary
 from helpers import write
@@ -38,9 +37,6 @@ REFUSED = [
     'echo "py $(python3 --version 2>&1)"',
     'ls -la "$(dirname "$(which python3)")"',
 ]
-# refused on Windows as well, seen on a hosted runner; why it differs there is open
-if os.name == "nt":
-    REFUSED.append('tmp=$(mktemp -d); cp -r src "$tmp"/; ls "$tmp"')
 
 
 class Day(LeanWalk):

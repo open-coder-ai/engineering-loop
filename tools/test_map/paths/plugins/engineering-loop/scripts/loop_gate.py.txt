@@ -106,6 +106,7 @@ test_lazy_fetch_paths
 test_lean_gate
 test_lean_gate_kept
 test_lean_next_kept
+test_lean_told
 test_lean_walk
 test_lock_strict
 test_loop_gate

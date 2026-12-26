@@ -42,7 +42,7 @@ class Kept(LeanCase):
 
     def test_a_pull_request_text_that_links_a_session_is_refused(self):
         self.pushed()
-        self.points(assumed=f"the footer is {LINK}")
+        self.record["facts"]["assumed"] = [f"the footer is {LINK}"]
         said, _ = self.step()
         self.assertIn("pull request text line", said)
         self.assertNotIn("gh pr create --title", said)

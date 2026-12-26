@@ -51,8 +51,8 @@ class Wanted(unittest.TestCase):
         return lean_reader.wanted(points, found, settings, flags or {})
 
     def test_the_three_signals_are_named_and_a_package_is_not_one(self):
-        for name in ("public", "data", "security"):
-            self.assertIn(name, self.why(facts("src/a.py", signals=[name])))
+        for name, words in (("public", "changes what others build on"), ("data", "stored data"), ("security", "security")):
+            self.assertIn(words, self.why(facts("src/a.py", signals=[name])))
         self.assertIn("security", self.why(facts("src/a.py"), points="Touches: security\n"))
         self.assertIn("data", self.why(facts("src/a.py"), points={"touches": ["data"]}))
         self.assertIn(MORE, self.why(facts("src/a.py", signals=["package"])))

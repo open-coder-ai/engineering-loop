@@ -3,7 +3,7 @@ import os
 import re
 
 MOST_ROWS = 30
-MOST_TEXT = 300  # characters of one field of a row
+MOST_TEXT = 600  # characters of one field of a row
 FORM = re.compile(r"^(?:ROW\s*\||(?:BLOCK|NOTE)\s*\|)", re.IGNORECASE)
 LOOK = re.compile(r"^(GONE|STILL)\s*\|\s*#?(\d+)\s*(?:\|\s*(.*))?$", re.IGNORECASE)
 TEST = re.compile(r"^(ASKED|UNASKED)\s*\|([^|]*)(?:\|(.*))?$", re.IGNORECASE)

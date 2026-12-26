@@ -71,9 +71,10 @@ class Size(unittest.TestCase):
                 self.assertEqual((got["small"], got["model"]), (True, SMALL))
 
     def test_past_a_limit_or_a_touch_is_not_small(self):
-        cases = [(4, 1, (), "4 points"), (1, 6, (), "6 files"), (1, 0, (), "No files named"),
-                 (1, 1, "public, data", "public, data")]
-        cases += [(1, 1, [area], area) for area in ("public", "data", "security", "package")]
+        cases = [(4, 1, (), "4 points"), (1, 6, (), "6 files"), (1, 0, (), "No file is named yet"),
+                 (1, 1, "public, data", "it changes what others build on and it touches stored data")]
+        cases += [(1, 1, [area], words) for area, words in (
+            ("public", "what others build on"), ("data", "stored data"), ("security", "security"), ("package", "packages"))]
         for points, files, touches, said in cases:
             with self.subTest(said=said):
                 got = choose(points, files, touches)
@@ -84,8 +85,8 @@ class Size(unittest.TestCase):
         self.assertTrue(builder.choose(["p"], names(5) + names(5), [], "", {}, DEAR, "claude")["small"])
 
     def test_the_line_for_the_person(self):
-        self.assertTrue(choose()["why"].startswith("Small: the small model builds. To change it: "))
-        self.assertTrue(choose(files=7)["why"].startswith("The middle model builds: 7 files. To change it: "))
+        self.assertTrue(choose()["why"].startswith("A small task: a helper on the model "))
+        self.assertTrue(choose(files=7)["why"].startswith("Not a small task (it changes 7 files): a helper on "))
         self.assertNotIn("\n", choose(files=7)["why"])
 
 
@@ -99,7 +100,7 @@ class Model(Folder):
                 with self.subTest(session=session):
                     got = choose(files=files, session=session)
                     self.assertEqual((got["who"], got["model"]), ("self", wanted))
-                    self.assertIn("already runs", got["why"])
+                    self.assertIn("this session builds it itself", got["why"])
 
     def test_another_or_an_unknown_model_starts_a_helper(self):
         for session in (DEAR, FULL[OTHER], None, "", "opusplan", "some-other-model", "haikus"):

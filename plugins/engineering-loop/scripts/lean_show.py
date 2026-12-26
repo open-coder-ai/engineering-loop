@@ -8,12 +8,15 @@ import interpreter
 import lean_kept
 import lean_open
 import lean_points
+import lean_said
 import lean_setup
+import lean_told
 import loop_paths
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
 NOT_SET_UP = "Not set up for the loop; nothing was started."
+CHANGE = "To change this: edit `__PATH__`, or start with `--model-write <name>` or `--specs <folder>`."
 CUT = "cut.said"  # in the run folder: where the branch was cut from, then the lines on what is not in it
 
 
@@ -68,6 +71,10 @@ def points(ctx, code=0, name="points", **tokens):
     quiet = "\nDO: ask nothing; choices go under Assumed." if ctx.flags.get("no_questions") \
         else ""
     cut, _, left = (read(at(ctx, CUT)) or "").partition("\n")
+    lean_told.owe(ctx, [line.replace("not in it.", f"not in this run's branch {ctx.branch}.")
+                       for line in left.splitlines() if line.startswith("Your ")], wait=True)
+    if lean_said.in_terminal():  # the program says it itself, before the work
+        left = left.replace("DO: tell the person that first. If", "DO: the person is told that. If")
     return step(name, again_line(ctx), code, run=ctx.run, request=said, quiet=quiet, branch=ctx.branch, cut=cut,
                 begun=lean_kept.begun(ctx.spec, ctx.flags.get("no_questions")),
                 remote=lean_setup.no_remote(ctx.repo) + left.rstrip(), **tokens)
@@ -90,8 +97,14 @@ def build(ctx, held, choice):
     import lean_builder
     import onboard_card
     lines = onboard_card.again(ctx.repo, ctx.feature, loop_paths.locate(ctx.repo), ctx.default)
-    return step("build", again_line(ctx), count=len(held["points"]), line=choice["why"],
-                card="\n".join(f"  - {one}" for one in lines),
+    # the setup card said it all, and the person answered it
+    lines = [] if lean_said.after_card(ctx.repo, ctx.feature) else [lean_told.kept(line) for line in lines]
+    now = [choice["why"], CHANGE.replace("__PATH__", lean_told.settings(ctx))]  # the end says who built as it was seen
+    lean_told.owe(ctx, lines, now)
+    lines += now
+    card = "" if lean_said.in_terminal() else "DO: tell the person these lines; ask nothing:\n" + "".join(
+        f"  - {one}\n" for one in lines)  # in a terminal the gate's hook shows them
+    return step("build", again_line(ctx), count=len(held["points"]), card=card,
                 order=ordered(lean_builder.order(ctx, choice)))
 
 

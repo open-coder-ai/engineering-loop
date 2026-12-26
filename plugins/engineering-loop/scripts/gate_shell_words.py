@@ -110,10 +110,17 @@ def uncommented(line):
     return line
 
 
+def from_environment(name):
+    """Return an environment variable as a shell reads it. Windows answers in any letter case and bash does not, there
+    too: a name that is not all capitals is read as one nobody set, and `$tmp` is never TMP."""
+    return None if WINDOWS and name != name.upper() else os.environ.get(name)
+
+
 def expand(word, variables, home=False):
     """Return the word with $NAME and ${NAME} filled from the command's own assignments and the environment."""
     def fill(found):
-        value = variables.get(found.group(1) or found.group(2), os.environ.get(found.group(1) or found.group(2)))
+        name = found.group(1) or found.group(2)
+        value = variables[name] if name in variables else from_environment(name)
         return found.group(0) if value is None else value
     word = VARIABLE.sub(fill, word)
     return os.path.expanduser(word) if home else word

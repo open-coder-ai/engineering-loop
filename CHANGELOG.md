@@ -9,6 +9,22 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.5.
+
+- What a small run says before the work now reaches you: its branch, its tests, where its notes lie, who builds, and
+  commits of yours the new branch does not hold. In a terminal the program shows the lines itself, through its hook;
+  elsewhere, where a client may hide them, the last message opens with what was not said.
+- The last message: one commit is "the commit"; each note of the second reader is whole, or the file that holds it is
+  named; who built is said as it was seen; and a choice the builder made by itself is named ("Assumed: ...").
+- Spaces your request quotes (`"  a  "`) stay as they are in the last message and in the pull request.
+- A commit's subject is made of words of your request that make sense alone, else of the run's name.
+- The card before the first run no longer promises a builder where the session builds a small task itself.
+- On Windows a small name such as `tmp` in a command is no longer taken for the system's `TMP`.
+- The guard keeps your own agent settings also where `CLAUDE_CONFIG_DIR` puts them, and the folder that holds them: no
+  agent removes or moves it, or copies a file or a tree over the settings.
+- A harmless line that writes a note is no longer refused because the folder's name holds letters such as `qx` or `__`, or
+  ends in `sh` (`my__project`, `tmp_sh`).
+
 Version 0.4.4.
 
 - The notes of small runs now lie in your project, in `.engineering-loop/`: a git repository of its own that your
@@ -32,7 +48,8 @@ Version 0.4.4.
   add and does not start.
 - The builder is told to run only the tests near its change; the program runs them all.
 - `git clean -ffdx` typed by you deletes the notes; `git clean -fdx` and `git stash` do not.
-- A record in the loop's home that Windows refuses for a moment is waited for and never taken for an empty one.
+- On Windows a record in the loop's home that is refused for a moment is waited for; before, the command stopped with
+  "cannot read" and its entry was not written.
 
 Version 0.4.3.
 

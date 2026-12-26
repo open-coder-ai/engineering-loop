@@ -23,7 +23,7 @@ from loop_md import console_replace, stop
 
 KEY = "lean"  # a key of close_witness.path()
 NAMES = ("points", "choice", "flags", "facts", "reader", "tries", "step", "pr", "seen_red", "modules",
-         "settings")  # not `wishes`
+         "settings", "told")  # not `wishes`
 BUILDING = ("build", "fix", "reader", "end")  # the steps a commit is allowed in
 END = "end"  # the only step of a push and a pull request
 NOT_READ = {"level": "BLOCK", "file": "", "line": 0, "says": "no reader has read the change", "input": ""}

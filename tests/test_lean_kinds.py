@@ -137,7 +137,9 @@ class Kinds(Day):
     def test_d08_source_changed_though_only_a_test_was_asked_for(self):
         out = self.finish(self.red_test({"slug.py": LOWER}, "Also: slug.py\n"))
         self.over(out, "done")
-        first = out[out.index("whole and as it is:"):].split("\n")[2]
+        words = out[out.index("whole and as it is:"):].split("\n\n")
+        self.assertTrue(words[1].startswith("How this run was set up:"), out)  # no transcript here
+        first = words[2].split("\n")[0]
         self.assertIn("A source file was changed though only a test was asked for: slug.py", first)
 
     def test_d21_a_file_the_request_names_is_not_called_unnamed(self):
