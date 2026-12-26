@@ -1163,13 +1163,7 @@ def run_suite(ctx, tree, commands=None):
     commands = ctx["cfg"]["suite"] if commands is None else commands
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
-    settings = suite_clone.settings_of(ctx.get("production"))
-    ctx["keep"] = suite_clone.kept(settings)
-    lines = suite_clone.said(settings or "engineering-loop.md", ctx["keep"])
-    if lines and ctx.get("keys_said") != lines:  # names only, once in a run
-        ctx["keys_said"] = lines
-        print("\n".join(lines), file=sys.stderr, flush=True)
-    env = suite_clone.environment(tree=tree, keep=ctx["keep"])
+    env = suite_clone.for_run(ctx, tree)
     env.pop("PYTHONPYCACHEPREFIX", None)  # the driver's own private folder, as check 6 drops it: compileall needs it
     for command in commands:
         if not suite_box.passes(ctx, command, env, tree, ctx["cfg"]["hours"] * 3600):

@@ -46,15 +46,8 @@ def allows(commands, words):
     return any(line == prefix or line.startswith(prefix + " ") for line in lines for prefix in commands)
 
 
-def keys_kept(checkout):
-    """Return the keys the settings file of the checkout's repository gives the tests."""
-    entry = verify_checkout.read_record().get(os.path.realpath(checkout))
-    return suite_clone.kept(run_in_scratch.settings_path(entry))
-
-
 def clean_env(checkout, keep=()):
-    """Return the environment without PYTHONPATH, PYTHONHOME, NODE_PATH or any GIT_* variable of the session's, and
-    with the credential drop and git config reset the driver's suites get (suite_clone.environment)."""
+    """Return the env less PYTHON*/NODE paths and the session's GIT_*, cleaned as suite_clone.environment does."""
     own = {name: value for name, value in os.environ.items() if name not in DROPPED and not name.startswith("GIT_")}
     return suite_clone.environment(own, checkout, keep)
 
@@ -188,7 +181,7 @@ def run_group(words, checkout, seconds, streams, folder=None):
     """Start the command in its own group (streams: the Popen output arguments), wait for it, and sweep its group."""
     import project_trust
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    keep = keys_kept(checkout)
+    keep = run_in_scratch.keys_kept(verify_checkout.read_record().get(os.path.realpath(checkout)))
     env = clean_env(checkout, keep)
     command, words = words, boxed(words, checkout, env, folder, keep)
     adopted = words is not command and project_trust.adopt_orphans()

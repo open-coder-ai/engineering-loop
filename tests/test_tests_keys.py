@@ -39,6 +39,14 @@ class Dropped(unittest.TestCase):
         self.assertEqual([name for name in KEYS if name in env], [])
         self.assertEqual([name for name in ORDINARY if name not in env], [])
 
+    def test_outside_the_box_only_a_key_by_its_name_goes_never_a_setting(self):
+        keys = ("AWS_ACCESS_KEY_ID", "STRIPE_KEY", "db_password", "GOOGLE_APPLICATION_CREDENTIALS", "X_SECRET")
+        settings_ = ("AWS_CA_BUNDLE", "AWS_REGION", "AWS_PROFILE", "CLOUDSDK_PROXY_ADDRESS", "CLOUDSDK_PROXY_PORT",
+                     "CLOUDSDK_CORE_ACCOUNT", "CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE", "INGRESS_TOKEN_FILE")
+        env = suite_clone.environment({name: "v" for name in keys + settings_})
+        self.assertEqual(sorted(name for name in keys + settings_ if name in env), sorted(settings_))
+        self.assertEqual(suite_clone.said("s.md", (), {name: "v" for name in settings_}), [])
+
     def test_a_named_key_is_given(self):
         env = suite_clone.environment({name: "v" for name in KEYS}, keep=("OPENAI_API_KEY",))
         self.assertEqual([name for name in KEYS if name in env], ["OPENAI_API_KEY"])

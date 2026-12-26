@@ -8,6 +8,7 @@ import shlex
 import shutil
 
 import loop_paths
+import suite_clone
 from loop_md import is_build_output, stop
 from onboard_rules import settings_commands
 
@@ -96,6 +97,11 @@ def settings_path(entry):
         return ""
     finally:
         loop_paths.SANDBOX_LINKS = links
+
+
+def keys_kept(entry):
+    """Return the keys the settings file of a checkout's production repo gives the tests."""
+    return suite_clone.kept(settings_path(entry))
 
 
 def project_commands(entry):

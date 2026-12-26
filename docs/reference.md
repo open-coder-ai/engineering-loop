@@ -213,8 +213,9 @@ clean copy when a test there needs build output git ignores; setup writes the li
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".
 
-The tests do not get your keys (`*_API_KEY*`, `*_ACCESS_KEY*`, `*_SECRET*`, `AWS_*` and the rest of the list in
-`scripts/verify_box.json`), with the verify box or without it. The loop says their names, never a value. Where a test
+The tests do not get your keys: names ending in `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD` or `_CREDENTIALS`, and
+`AWS_ACCESS_KEY_ID`. Settings such as a CA bundle, a proxy, a region or a profile stay. The verify box also removes the
+wider list in `scripts/verify_box.json`. The loop says the names it took away, never a value. Where a test
 needs one, add `- Tests keep: NAME, NAME`. Git's and GitHub's credentials and names ending in `_TOKEN` or `_PAT` are
 never given. `DATABASE_URL` is given: many honest tests need it, so a password in it reaches them.
 

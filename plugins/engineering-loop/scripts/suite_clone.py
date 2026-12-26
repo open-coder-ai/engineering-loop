@@ -7,16 +7,17 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import loop_git
 import loop_paths
-import verify_box_env
-import verify_box_scan
 
 NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # a folder under a file: it can never exist
 NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
+KEY_ENDS = ("_KEY", "_SECRET", "_TOKEN", "_PASSWORD", "_CREDENTIALS")  # a key by its name, whatever it begins with
+KEY_NAMES = ("AWS_ACCESS_KEY_ID",)  # says whose key, so it goes with it
 KEPT = "Tests keep"  # the settings line that names the keys the tests need
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
 # What chooses a repository, worktree, object store or config file: git's own `git rev-parse --local-env-vars` (2.43),
@@ -78,13 +79,14 @@ def settings_of(repo):
 
 
 def keys(env):
-    """Return the names verify_box.json lists, the box's own list, that the settings line may give to the tests."""
-    return sorted(filter(keepable, verify_box_env.credential_names(env, verify_box_scan.load_policy())))
+    """Return the keys by how their names end, never a setting; the verify box has its own wider list."""
+    return sorted(name for name in env
+                  if keepable(name) and (name.upper().endswith(KEY_ENDS) or name.upper() in KEY_NAMES))
 
 
 def dropped(env=None, keep=()):
     """Return the names the commands never get: git's and GitHub's credentials, agents and tokens by rule, and the
-    keys verify_box.json lists but for those in `keep`."""
+    keys but for those in `keep`."""
     env = os.environ if env is None else env
     wanted = {name.upper() for name in keep}
     return sorted([name for name in env if not keepable(name)]
@@ -101,6 +103,17 @@ def said(settings, keep=(), env=None):
     lines = [f"The tests do not get these keys of your environment: {', '.join(held)}. If a test needs one, add "
              f"`- {KEPT}: NAME` to {settings}."] if held else []
     return lines + ([f"The tests get {', '.join(given)}, as the `{KEPT}` line of {settings} says."] if given else [])
+
+
+def for_run(ctx, tree):
+    """Return a project run's suite environment; keep the named keys in ctx for the box, say once what was taken."""
+    settings = settings_of(ctx.get("production"))
+    ctx["keep"] = kept(settings)
+    lines = said(settings or "engineering-loop.md", ctx["keep"])
+    if lines and ctx.get("keys_said") != lines:
+        ctx["keys_said"] = lines
+        print("\n".join(lines), file=sys.stderr, flush=True)
+    return environment(tree=tree, keep=ctx["keep"])
 
 
 def environment(env=None, tree=None, keep=()):

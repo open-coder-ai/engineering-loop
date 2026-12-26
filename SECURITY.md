@@ -306,8 +306,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
   `GIT_CONFIG_NOSYSTEM`), and less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
   `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in
-  `_TOKEN` or `_PAT`, and less the keys `verify_box.json` lists (`*_API_KEY*`, `*_ACCESS_KEY*`, `*_SECRET*`, `AWS_*`,
-  `CLOUDSDK_*` and names with a whole word `token`, `credential` or `secret`), with the box or without it. A line
+  `_TOKEN` or `_PAT`, and less your keys, with the box or without it: names ending in `_KEY`, `_SECRET`, `_TOKEN`, `_PASSWORD`
+  or `_CREDENTIALS`, and `AWS_ACCESS_KEY_ID`; settings such as a CA bundle, a proxy, a region or a profile
+  stay. The verify box also removes the wider list in `verify_box.json`. A line
   `- Tests keep: NAME, NAME` in `engineering-loop.md` gives the named keys to the tests; it never gives the names
   by rule above. The names are said, never a value. `DATABASE_URL` is given: many honest tests need it, so a password
   in it reaches them. Less `OLDPWD`, with `PWD` set to the clone. Your own `GIT_CONFIG_COUNT` entries, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` are kept, and
