@@ -24,6 +24,10 @@ ORIGIN = "https://github.com/acme/tool.git"
 SHORT = ("run", "--short", "--no-models", "--runs", "80", "--tokens", "5000000", "--git-hooks", "yes")
 
 
+# a card a test prints is marked under this id, never under that of the session the tests are run in
+CARD_SESSION = "placed"
+
+
 class Words(unittest.TestCase):
     """Paths read as text, by the rules of Windows."""
 
@@ -53,7 +57,7 @@ class Placed(RepoCase):
         person = self.folder()
         write(person, ".gitconfig", "[user]\n\tname = Pat\n\temail = test@example.com\n")
         self.env = {"ENGINEERING_LOOP_HOME": self.home, "HOME": person, "USERPROFILE": person,
-                    "GIT_CONFIG_GLOBAL": os.path.join(person, ".gitconfig")}
+                    "GIT_CONFIG_GLOBAL": os.path.join(person, ".gitconfig"), "CLAUDE_CODE_SESSION_ID": CARD_SESSION}
         patched = mock.patch.dict(os.environ, self.env)
         patched.start()
         self.addCleanup(patched.stop)
