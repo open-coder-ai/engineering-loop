@@ -206,7 +206,8 @@ class JudgeGitHome:
         found += gate_person_settings.written(paths, folder, how, self.start) if program != "chmod" else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)
-                                       + gate_person_settings.folder_refusal(program, args, folder, self.start)))
+                                       + gate_person_settings.folder_refusal(
+                                           program, args, folder, self.start, self.source or "")))
         found += self.link_targets(args, folder) if program == "ln" else []
         found += self.alternates_written(program, paths, folder, how)
         if program in ("rm", "mv"):

@@ -129,6 +129,15 @@ class Folder(Wired):
                     "unzip a.zip -d ~/.claude/skills", "tar -C good -xf a.tar",
                     "python3 -c \"import shutil, os; shutil.copytree(os.path.expanduser('~/.claude'), 'good/k')\"")
 
+    def test_a_source_that_is_not_there_yet_is_no_reason_to_refuse_a_lone_copy(self):
+        self.judged(False, "cp -r tests/fixtures/. ~/", "cp -r tests/fixtures/. ~/.claude/", "cp -r nothere/. ~/.claude")
+        self.judged(True, "mkdir -p e && cp -r e/. ~/.claude/", "cp -r e/. ~/.claude/; true",
+                    "cp -r $(echo e)/. ~/.claude/")
+
+    def test_thousands_of_names_are_judged_in_time(self):
+        names = " ".join(f"f{n}" for n in range(5000))
+        self.judged(False, f"cp {names} ~/", f"mv {names} ~/")
+
     def test_every_line_that_stops_says_it_once(self):
         said = self.event("Bash", {"command": "rm -f ~/.claude/settings.json"})
         self.assertEqual(said.count("a person changes them"), 1, said)

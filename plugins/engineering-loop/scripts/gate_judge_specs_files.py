@@ -25,7 +25,7 @@ class JudgeSpecsFiles:
         A path counts under its own name and under the name of the file it resolves to (a symbolic link), by case,
         and with trailing dots and spaces dropped; an existing file that is a hard link to a state file counts too.
         """
-        found = []
+        found, home = [], os.path.realpath(loop_paths.home())  # once, however many paths the command names
         for token in paths:
             token = plain_name(token)
             path = os.path.realpath(os.path.join(folder, token))
@@ -47,39 +47,39 @@ class JudgeSpecsFiles:
                     if any(os.path.dirname(os.path.dirname(path)) == specs or gate_layout2.split_settings(path, project)
                            for specs, project, run in runs if run):
                         found.append(f"specs repo: {name} of a project is not changed during a run.")
-                elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name == "repos.json" and os.path.dirname(path) == home:
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
-                elif name == loop_paths.FOLDER_MODE and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name == loop_paths.FOLDER_MODE and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} holds the folders chosen for folder mode and the specs folder "
                                  f"each names; loop_paths.py set --folder writes it, an agent never does ({how}).")
-                elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
                                  f"on this machine); the driver writes it, an agent never does ({how}).")
                 elif name == loop_paths.CHECKOUT_RECORD \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                        and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} lists the verify checkouts the driver made (git runs in them "
                                  f"as the person); verify_checkout.py writes it, an agent never does ({how}).")
-                elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name == gate_records.SANDBOXES and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
                 elif name == gate_records.ACCEPT_RECORD \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                        and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} holds the close-review rows a person accepted; only a "
                                  f"person's close_review.py accept-finding writes it, no session does ({how}).")
                 elif name.removesuffix(".lock") == gate_records.SEEN \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                        and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} holds the hook's own counts of the calls it saw: the plugin's "
                                  f"hook writes it, and a write by a command or a file tool is refused ({how}).")
                 elif os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), gate_records.SEEN_DIR)):
                     found.append(f"loop settings: {gate_records.SEEN_DIR}/ marks the repos whose git settings the gate "
                                  f"has read, so a deleted baseline is not a first sight; no session writes it ({how}).")
                 elif name.removesuffix(".lock") == gate_records.BASELINE \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                        and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} holds the protected git settings the gate first saw in each "
                                  f"repo; only a person's accept-config step writes it, no session does ({how}).")
                 elif name in person_step.GRANT_NAMES \
-                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                        and os.path.dirname(path) == home:
                     found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
                                  f"for their own step; only the plugin's hook writes it, no session does ({how}).")
                 elif name.endswith((*gate_records.RECORDS, gate_records.MARK)):

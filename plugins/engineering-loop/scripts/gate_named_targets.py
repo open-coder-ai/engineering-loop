@@ -37,9 +37,9 @@ def place(word, folder):
     return os.path.realpath(os.path.join(folder, os.path.expanduser(word)))
 
 
-def named_file(word, folder):
+def named_file(word, folder, files=None):
     """Return the settings file a word names, else ''."""
-    files = held()
+    files = held() if files is None else files
     return next((files[folded] for folded in (gate_trust.folded(os.path.realpath(path))
                  for path in gate_folders.named(word, folder)) if folded in files), "")
 
@@ -214,7 +214,9 @@ def writes_at(program, args, folder):
         return place(found, folder)
     if program in UNPACKERS and archive_target(program, args) is None and (found := unpacked(program, args, folder)):
         return place(found, folder)
-    return next((found for word in written_words(program, args) if (found := named_file(word, folder))), "")
+    files = held()
+    words = written_words(program, args)
+    return next((found for word in words if (found := named_file(word, folder, files))), "")
 
 
 def refusal(program, args, folder, start):

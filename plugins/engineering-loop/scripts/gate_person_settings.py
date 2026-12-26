@@ -6,6 +6,7 @@ import re
 
 import gate_folders
 from gate_base import WRITE_VALUES
+from gate_once import once
 
 FILES = (".claude/settings.json", ".claude/settings.local.json", ".claude.json")
 CONFIG_FILES = ("settings.json", "settings.local.json", ".claude.json")  # below the folder CLAUDE_CONFIG_DIR names
@@ -15,20 +16,34 @@ COPIES = re.compile(r"\b(?:copytree|unpack_archive)\s*\([^,]*,(?P<into>.*)|\bext
 QUOTED = re.compile(r"""['"]([^'"\n]+)['"]""")  # a copy's destination is read from these, never the source
 REMOVES = re.compile(r"rmtree|remove_tree|rm_r|\b(?:rename|move|replace|rm|rmdir)(?:Sync)?\s*\(|Deno\.remove")
 RUNS = ("-exec", "-execdir", "-ok", "-okdir")
+# a line that is one copy and nothing else: nothing on it can make a source that is not there yet
+ONE_COPY = re.compile(r"[ \t]*(?:cp|mv|ln|install|rsync)[ \t][^;&|<>`$(){}\n]*")
 NAMES, PATHS = ("-name", "-iname"), ("-path", "-ipath", "-wholename", "-iwholename")
 
 
 def files():
-    """Return the paths of these files as they are named, the folder in front made real."""
+    """Return the paths of these files as they are named, the folder in front made real; asked once in a hook call,
+    since a command may name thousands of paths."""
+    return once(("settings files", os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR")), listed)
+
+
+def listed():
+    """Return files()' answer, looked up afresh."""
     named = [os.path.expanduser("~/" + name) for name in FILES]
     moved = os.environ.get("CLAUDE_CONFIG_DIR")
     named += [os.path.join(os.path.expanduser(moved), name) for name in CONFIG_FILES] if moved else []
     return [os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)) for path in named]
 
 
+def real_files(folded):
+    """Return each of these files by its real path, folded; asked once for the files a hook call names."""
+    named = tuple(files())
+    return once(("real settings files", named), lambda: {folded(os.path.realpath(name)) for name in named})
+
+
 def refusal(path, folded, how, here, known):
     """Return the refusal for a write to one of them from a repository the loop judges, else []."""
-    if folded(path) in {folded(os.path.realpath(name)) for name in files()} and any(known(root) for root in here):
+    if folded(path) in real_files(folded) and any(known(root) for root in here):
         return [REFUSAL.format(name=path, how=how)]
     return []
 
@@ -36,7 +51,7 @@ def refusal(path, folded, how, here, known):
 def written(paths, folder, how, start):
     """Return the refusal for a write to one of them from the session's own folder, wherever the line went by cd."""
     from gate_trust import folded
-    held = {folded(os.path.realpath(name)) for name in files()}
+    held = real_files(folded)
     reached = [os.path.realpath(os.path.join(folder, os.path.expanduser(str(path)))) for path in paths]
     return next((said(path, how, folder, start) for path in reached if folded(path) in held), [])
 
@@ -56,24 +71,31 @@ def below(folder, name):
     return os.sep.join(name.split(os.sep)[held.count(os.sep):]) if folded(name).startswith(held) else ""
 
 
-def lands(program, args, target, source, name):
-    """Say whether a copy, link or move of a source into a target folder would put something at a settings file."""
+def lands(program, args, target, sources, name, may_appear=True):
+    """Say whether a copy, link or move of one of the sources into a target folder would put something at a settings
+    file. The command's own words are read once, however many sources there are. A source that is not there may hold
+    anything where the line could still make it (may_appear); else the command fails on it and puts nothing."""
     rest = below(os.path.realpath(target), name)
-    if not rest:
+    if not rest or not sources:
         return False
     flags = "".join(word[1:] for word in args if re.fullmatch(r"-[A-Za-z]+", word))
     alone = program != "rsync" and "T" in flags or "--no-target-directory" in args
     followed = "n" not in flags and "--no-dereference" not in args and not alone
     if program == "ln" and not followed and os.path.islink(target.rstrip("/" + os.sep)):
         return True
-    if alone or not os.path.isdir(target) or os.path.basename(source) in (".", "..") \
-            or program == "rsync" and source.endswith(("/", os.sep)):
-        # what the source holds lands in the target itself
-        return not os.path.lexists(source) or os.path.lexists(os.path.join(source, rest)) \
-            or program == "rsync" and any(word.startswith("--del") for word in args)
+    held, deletes = os.path.isdir(target), program == "rsync" and any(word.startswith("--del") for word in args)
     first, _, more = rest.partition(os.sep)
-    return first.casefold() == os.path.basename(source.rstrip("/" + os.sep)).casefold() and (
-        not more or not os.path.lexists(source) or os.path.lexists(os.path.join(source, more)))
+    for source in sources:
+        unknown = may_appear and not os.path.lexists(source)
+        if alone or not held or os.path.basename(source) in (".", "..") \
+                or program == "rsync" and source.endswith(("/", os.sep)):
+            # what the source holds lands in the target itself
+            if unknown or os.path.lexists(os.path.join(source, rest)) or deletes:
+                return True
+        elif first.casefold() == os.path.basename(source.rstrip("/" + os.sep)).casefold() and (
+                not more or unknown or os.path.lexists(os.path.join(source, more))):
+            return True
+    return False
 
 
 def targeted(args):
@@ -120,7 +142,7 @@ def starts(args):
     return args[at:end] or ["."]
 
 
-def folder_refusal(program, args, folder, start):
+def folder_refusal(program, args, folder, start, line=""):
     """Return the refusal for a command that takes away or replaces the folder these files lie in, or lands a file or a
     copied tree on one of them; from a repository the loop judges, else []."""
     from gate_gitrepo import operands
@@ -139,7 +161,7 @@ def folder_refusal(program, args, folder, start):
         gone = program in ("rm", "mv") and any(below(at, name) for path in paths
                                                for at in {os.path.realpath(path), os.path.normpath(path)})
         gone = gone or program == "find" and any(swept(args, os.path.realpath(path), name) for path in paths)
-        if gone or place and any(lands(program, args, place, path, name) for path in paths):
+        if gone or place and lands(program, args, place, paths, name, not ONE_COPY.fullmatch(line)):
             return said(name, program, folder, start)
     return []
 

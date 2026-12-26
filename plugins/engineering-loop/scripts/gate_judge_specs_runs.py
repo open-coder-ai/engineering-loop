@@ -1,6 +1,7 @@
 """The loop runs and the staging rules of the specs-repo rules of the loop gate's judge."""
 import gate_gitargs
 import gate_layout2
+from gate_once import once
 import gate_trust
 import loop_paths
 import os
@@ -70,7 +71,8 @@ class JudgeSpecsRuns:
     def state_runs(self, where):
         """Return specs_runs(where, any_branch=True), or, in a recorded folder-mode project (it has no specs repo), the
         folders that may hold state files as (folder, folder, None): state files are judged there as in git mode."""
-        return self.specs_runs(where, any_branch=True) or [(top, top, None) for top in folder_projects(where)]
+        return once(("state runs", where, self.start), lambda: self.specs_runs(where, any_branch=True) or [
+            (top, top, None) for top in folder_projects(where)])
 
     def specs_rules(self, word, args, where):
         """Return the findings for staging or committing in the specs repo of a loop run: only the run's own folder."""
