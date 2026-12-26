@@ -25,6 +25,7 @@ class JudgeCore(JudgeCoreRun, JudgeCoreHidden, JudgeCoreRoots, JudgeCoreSimple, 
         self.start = None
         self.roots, self.swept = {}, {}
         self.switched, self.worktree, self.started = {}, None, set()
+        self.moved = {}  # the branch a repo without a link was moved to by this command (gate_elsewhere)
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False
         self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read

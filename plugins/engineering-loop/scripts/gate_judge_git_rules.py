@@ -3,6 +3,7 @@ import gate_lean_taken
 import gate_address
 import gate_commands
 import gate_config
+import gate_elsewhere
 import gate_folders
 import gate_layout2
 import gate_options
@@ -161,7 +162,10 @@ class JudgeGitRules:
                 found.append(FETCH_CONFIG_REFUSAL)
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
-        elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
+        elif word in ("checkout", "switch"):
+            self.moved[os.path.realpath(where)] = gate_elsewhere.moved_to(word, args, where) or self.moved.get(
+                os.path.realpath(where))
+        if not known(where) and judges_config(where):  # an item session: the commands git -c runs are judged in every repo
             found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
@@ -175,7 +179,8 @@ class JudgeGitRules:
                          "same command: the gate cannot tell which branch is sent. Push in its own command and name "
                          "the branch).")
         if word == "push" and resolved:
-            found += self.push_rules(args, target, options, text)
+            for place in gate_elsewhere.pushed_places(folder, target, options):
+                found += self.push_rules(args, place, options, text)
             if self.worktree and not known(target) and known(self.worktree[0]):
                 # the folder is the worktree this command adds: it does not exist yet, so judge the push as one of the
                 # repo it was added to (a push of main from a worktree lands on the remote's main all the same)

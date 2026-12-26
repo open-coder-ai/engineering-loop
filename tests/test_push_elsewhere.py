@@ -1,0 +1,239 @@
+"""A push of a run's branch typed for another copy of the project is judged like one from the project itself, and a
+person's own branches there are pushed as ever."""
+import os
+import shutil
+import tempfile
+import unittest
+
+from helpers import run_script, write
+from lean_walk import LeanWalk
+from test_lean_lost import Swept
+
+WORDS = "Push it from there"
+
+
+class Places(Swept):
+    """A small run built and committed, not judged yet, and a folder for other copies of its project."""
+
+    def setUp(self):
+        super().setUp()
+        self.made()
+
+    def made(self):
+        """Walk the run up to its commit."""
+        self.until("built")
+        self.loose("git add -A && git commit -q -m 'feat: x'")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.side = os.path.realpath(folder.name)
+        self.url = self.git("remote", "get-url", "origin")
+
+    def clone(self, name="clone", branch="loop/slug", source=None):
+        """Return a second clone that holds the run's branch, with the branch named checked out."""
+        there = os.path.join(self.side, name)
+        self.git("clone", "-q", source or self.url, there)
+        if not source:  # a clone of the project itself has the branch the project is on
+            self.git("fetch", "-q", self.repo, "loop/slug:loop/slug", repo=there)
+        for key, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
+            self.git("config", key, value, repo=there)
+        self.git("checkout", "-q", *(() if branch in ("loop/slug", "main") else ("-b",)), branch, repo=there)
+        return there
+
+    def said(self, line, folder=None):
+        """Return the gate's refusal of a line, or ''."""
+        found = self.gate(line, folder=folder or self.repo)
+        return found if '"deny"' in found else ""
+
+    def refused(self, lines, words="", folder=None):
+        """Check that each line is refused, with these words."""
+        for line in lines:
+            with self.subTest(refused=line.replace(self.side, "SIDE")):
+                self.assertIn(words or '"deny"', self.said(line, folder))
+
+    def passes(self, lines, folder=None):
+        """Check that no line is refused."""
+        for line in lines:
+            with self.subTest(passes=line.replace(self.side, "SIDE")):
+                self.assertEqual(self.said(line, folder), "")
+
+
+class Small(Places):
+    """The run's notes lie inside the project."""
+
+    def forms(self, there):
+        """Return each way to push the run's branch of a folder it is checked out in."""
+        self.git("branch", "-f", "mine", "loop/slug", repo=there)
+        return [f"git -C {there} push -u origin loop/slug",
+                f"git -C {there} push",
+                f"cd {there} && git push -u origin loop/slug",
+                f"pushd {there} && git push origin HEAD",
+                f"(cd {there}; git push origin loop/slug)",
+                f"bash -c 'cd {there} && git push origin loop/slug'",
+                f"git --git-dir={there}/.git --work-tree={there} push origin loop/slug",
+                f"git --git-dir={there}/.git push origin loop/slug",
+                f"git --git-dir={there}/.git --work-tree={self.side} push origin loop/slug",
+                f"git -C {there} push {self.url} loop/slug",
+                f"git -C {there} push origin HEAD:loop/slug",
+                f"git -C {there} push origin HEAD:refs/heads/loop/slug",
+                f"git -C {there} push origin mine:loop/slug",
+                f"git -C {there} push origin loop/slug:other",
+                f"git -C {there} push origin 'refs/heads/loop/*:refs/heads/loop/*'",
+                f"git -C {there} push --tags origin loop/slug",
+                f"git -C {there} push --all origin",
+                f"git -C {there} push origin :",
+                f"git -C {there} push origin :loop/slug",
+                f"git -C {there} push --delete origin loop/slug",
+                f"git -C {there} -c remote.origin.push=mine:loop/slug push origin",
+                f"git -C {there} send-pack {self.url} loop/slug"]
+
+    def test_clone(self):
+        self.refused(self.forms(self.clone()), WORDS)
+
+    def test_copy(self):
+        there = os.path.join(self.side, "copy")
+        shutil.copytree(self.repo, there, symlinks=True)
+        self.refused(self.forms(there), WORDS)
+
+    def test_other_ways_to_have_the_project_twice(self):
+        local = self.clone("local", source=self.repo)
+        tree = os.path.join(self.side, "tree")
+        self.git("worktree", "add", "-q", "--detach", tree, "loop/slug", repo=self.clone("main", "main"))
+        bare = os.path.join(self.side, "bare.git")
+        self.git("clone", "-q", "--bare", self.repo, bare)
+        gone = os.path.join(self.side, "gone")
+        shutil.copytree(self.clone("two"), gone)
+        self.git("remote", "remove", "origin", repo=gone)
+        self.refused([f"git -C {local} push {self.url} loop/slug",
+                      f"git -C {tree} push origin HEAD:loop/slug",
+                      f"git -C {tree} push origin loop/slug",
+                      f"git --git-dir={self.side}/main/.git/worktrees/tree push origin loop/slug",
+                      f"git -C {bare} push {self.url} loop/slug",
+                      f"git --git-dir={bare} push {self.url} loop/slug",
+                      f"git -C {gone} push {self.url} loop/slug"], WORDS)
+
+    def test_made_or_switched_in_the_same_line(self):
+        there, new = self.clone(branch="main"), os.path.join(self.side, "new")
+        self.refused([f"cd {there} && git checkout -q loop/slug && git push origin HEAD",
+                      f"cd {there} && git switch loop/slug && git push",
+                      f"git clone -q {self.repo} {new} && git -C {new} push {self.url} loop/slug",
+                      f"git clone -q {self.repo} {new} && cd {new} && git push {self.url} HEAD:loop/slug"], WORDS)
+
+    def test_from_inside_and_from_nowhere(self):
+        there = self.clone(branch="main")
+        self.refused(["git push origin loop/slug", "git push origin loop/slug:loop/slug"], WORDS, folder=there)
+        self.refused([f"git -C {there} push origin loop/slug"], WORDS, folder=self.side)
+        self.git("checkout", "-q", "loop/slug", repo=there)
+        self.refused(["git push -u origin loop/slug", "git push"], folder=there)
+
+    def test_a_linked_worktree_is_the_project(self):
+        tree = os.path.join(self.side, "tree")
+        self.git("checkout", "-q", "main")
+        self.git("worktree", "add", "-q", tree, "loop/slug")
+        self.refused([f"git -C {tree} push -u origin loop/slug", f"cd {tree} && git push",
+                      f"git --git-dir={self.repo}/.git/worktrees/tree push origin loop/slug",
+                      f"git --git-dir={self.repo}/.git --work-tree={self.side} push origin loop/slug"])
+
+    def test_the_run_on_a_branch_of_another_name(self):
+        there = self.clone(branch="main")
+        self.git("checkout", "-q", "-b", "mine", "loop/slug", repo=there)
+        self.refused([f"git -C {there} push -u origin mine", f"cd {there} && git push -u origin HEAD"], "slug")
+
+    def test_a_copy_whose_project_is_not_there(self):
+        there = os.path.join(self.side, "copy")
+        shutil.copytree(self.repo, there, symlinks=True)
+        self.git("branch", "mine", "main", repo=there)
+        os.rename(self.repo, self.repo + "-2")
+        self.addCleanup(os.rename, self.repo + "-2", self.repo)
+        self.refused([f"git -C {there} push -u origin loop/slug"], "moved or copied is for the person to say",
+                     folder=self.side)
+        self.passes([f"git -C {there} push origin mine"], folder=self.side)
+
+    def test_a_person_pushes_their_own_branches(self):
+        there = self.clone(branch="mine")
+        self.git("reset", "-q", "--hard", "origin/main", repo=there)
+        write(there, "mine.txt", "mine\n")
+        self.git("add", "-A", repo=there)
+        self.git("commit", "-q", "-m", "mine", repo=there)
+        lines = ["git push", "git push -u origin mine", "git push origin HEAD", "git push origin mine:review/mine",
+                 "git push origin loop/other", "git push origin mine:loop/other", "git push --tags"]
+        self.git("branch", "loop/other", repo=there)
+        self.passes(lines, folder=there)
+        self.passes([line.replace("git ", f"git -C {there} ", 1) for line in lines])
+        self.passes([f"cd {there} && {line}" for line in lines])
+        self.git("branch", "-D", "loop/slug", repo=there)
+        self.passes([f"git -C {there} push --all origin"])
+
+    def test_a_run_nobody_knows_here_is_judged_as_inside_that_clone(self):
+        there = self.clone(branch="loop/other")
+        self.assertIn("a branch only the loop makes", self.said("git push -u origin loop/other", folder=there))
+        self.refused([f"git -C {there} push -u origin loop/other", f"cd {there} && git push"],
+                     "a branch only the loop makes")
+
+    def test_another_project_with_a_branch_of_that_name(self):
+        there, bare = os.path.join(self.side, "tool"), os.path.join(self.side, "tool.git")
+        os.mkdir(there)
+        self.git("init", "-q", "--bare", bare)
+        self.git("init", "-q", "-b", "main", repo=there)
+        for key, value in (("user.name", "Pat"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
+            self.git("config", key, value, repo=there)
+        write(there, "a.txt", "a\n")
+        self.git("add", "-A", repo=there)
+        self.git("commit", "-q", "-m", "a", repo=there)
+        self.git("remote", "add", "origin", bare, repo=there)
+        self.git("branch", "loop/slug", repo=there)
+        self.passes(["git push origin loop/slug", "git push"], folder=there)
+        self.passes([f"git -C {there} push origin loop/slug", f"git -C {there} push"])
+
+
+class Finished(Places):
+    """The run went on to its end."""
+
+    def made(self):
+        super().made()
+        out = self.onward(self.step(self.first()))[-1]
+        self.assertIn("nothing", out)
+
+    def test_its_commits_on_a_branch_of_the_persons_own(self):
+        there = self.clone(branch="main")
+        self.git("checkout", "-q", "-b", "mine", "loop/slug", repo=there)
+        self.passes([f"git -C {there} push -u origin mine", f"cd {there} && git push -u origin mine"])
+
+
+class Beside(Places):
+    """The run's notes lie beside the project, linked by its origin."""
+
+    specs_repo = LeanWalk.specs_repo
+
+    def setUp(self):
+        LeanWalk.setUp(self)
+        del self.env["ENGINEERING_LOOP_SPECS"]
+        code, out, err = run_script("loop_paths.py", "set", "--specs", self.specs, env=self.env, cwd=self.repo)
+        self.assertEqual(code, 0, out + err)
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "settings", repo=self.specs)
+        self.made()
+
+    def test_every_copy(self):
+        there, local = self.clone(), self.clone("local", source=self.repo)
+        self.refused([f"git -C {there} push -u origin loop/slug", f"cd {there} && git push"])
+        self.refused([f"git -C {local} push {self.url} loop/slug"], WORDS)
+
+    def test_a_run_of_the_full_path(self):
+        """The folder of a feature is enough: no record of a small run is asked for."""
+        self.git("branch", "loop/large", "main")
+        write(os.path.join(self.project, "001-first", "large"), "feature.md", "# large\n")
+        write(os.path.join(self.project, "001-first"), "split.md", "kind: single\n")
+        local = self.clone("local", "main", source=self.repo)
+        self.git("branch", "loop/large", repo=local)
+        self.refused([f"git -C {local} push {self.url} loop/large"], WORDS)
+        self.refused([f"git push {self.url} loop/large"], WORDS, folder=local)
+        self.git("remote", "set-url", "origin", self.url, repo=local)
+        self.git("config", "remote.pushDefault", "origin", repo=local)
+        self.refused(["git push origin main:loop/large"], folder=local)  # linked by its origin: known, as ever
+        self.git("remote", "set-url", "origin", self.repo, repo=local)
+        self.passes(["git push origin main:loop/larger", "git push origin main:mine"], folder=local)
+
+
+del Swept
+if __name__ == "__main__":
+    unittest.main()

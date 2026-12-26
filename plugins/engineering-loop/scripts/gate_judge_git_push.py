@@ -2,6 +2,7 @@
 import gate_address
 import gate_bootstrap
 import gate_config
+import gate_elsewhere
 import gate_layout2
 import gate_options
 import gate_push
@@ -71,8 +72,13 @@ class JudgeGitPush:
         In an item session a push from a repo the loop does not know is still refused if it forces, mirrors or deletes.
         """
         if not known(where):
-            if not gate_unread.item_session():
-                return []
+            try:
+                away = gate_elsewhere.push_found(args, options, where, self.start,
+                                                 self.moved.get(os.path.realpath(where)))
+            except CannotCheck as error:
+                away = [f"the gate could not check this push: {error}"]
+            if away or not gate_unread.item_session():
+                return away
             current = head_branch(where) or None
             configured = [] if named_specs(args) else bare_specs(args, options, where, current)
             onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)
