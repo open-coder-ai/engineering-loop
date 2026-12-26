@@ -224,7 +224,10 @@ NAME_ENV = ("rm", "ls", "du", "mkdir", "virtualenv", "tree")
 def only_a_word(tokens, at, program, text):
     """Say whether the word at is the program's own word and no command it runs: the exec of docker, compose or
     kubectl; a shell that ends a container's line with nothing piped or fed in; a shell's name as a package; env as
-    a folder's or an environment's name."""
+    a folder's or an environment's name. A program written with a path may be any script of that name: none of
+    its words is taken so."""
+    if "/" in tokens[0] or "\\" in tokens[0]:
+        return False
     first, name, before = program(tokens[0]), program(tokens[at]), tokens[1:at]
     if name == "exec":
         return first in CONTAINERS
@@ -235,7 +238,8 @@ def only_a_word(tokens, at, program, text):
             and not re.search(r"[|<]", text)
     if tokens[at] != "env":
         return False
-    return first in NAME_ENV or first == "go" and at == 1 or tokens[at - 2:at] == ["-m", "venv"] \
+    writes = any(word.lstrip("-") == "w" for word in tokens)  # go env -w sets what later runs of go read
+    return first in NAME_ENV or first == "go" and at == 1 and not writes or tokens[at - 2:at] == ["-m", "venv"] \
         or first == "conda" and tokens[at - 1] == "-n" and tokens[1] in ("create", "env")
 
 

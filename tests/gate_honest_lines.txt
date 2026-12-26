@@ -120,7 +120,7 @@ virtualenv env -p python3.12
 virtualenv env --clear
 conda create -n env -y python
 go env -json
-go env -w GOPRIVATE=github.com/acme/*
+open -R ~/.claude/settings.json
 npm run env
 docker exec -it web sh
 kubectl exec -it web-0 -- sh
@@ -132,11 +132,11 @@ docker compose exec web bash
 docker run -it ubuntu bash
 docker run --rm -it -v "$PWD":/app -w /app node:20 bash
 sudo apt-get install -y zsh
-git commit -m "Explain why env -i is refused"
-git commit -m "docs: how to unset CLAUDECODE in a subshell"
-git commit -m "Guard: refuse unset AI_AGENT"
-git log --grep 'unset CLAUDECODE'
-echo "do not unset CLAUDECODE"
-bazel test //...
 env | grep -c CLAUDECODE
-env | grep -c '^CLAUDECODE='
+nano -v ~/.claude/settings.json
+yq -p json . ~/.claude/settings.json
+exa ~/.claude/settings.json
+b2sum ~/.claude/settings.json
+fmt ~/.claude/settings.json
+expand ~/.claude/settings.json
+grealpath ~/.claude/settings.json

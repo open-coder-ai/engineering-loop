@@ -1,7 +1,6 @@
 """The interpreter and file-word rules of the specs-repo rules of the loop gate's judge."""
 import gate_folders
 import gate_judge_specs_code
-import gate_opened
 import gate_person_settings
 import gate_records
 import gate_records_inside
@@ -37,7 +36,6 @@ class JudgeSpecsWords:
     def inline_reached(self, text, folder):
         """Return inline_writes' answer, looked up afresh."""
         read = gate_judge_specs_code.written_paths(text)  # a script read in full: only what it opens to write
-        read = gate_opened.paths(text) if read is None else read  # likewise where every write is a plain open()
         literals = gate_trust.written_words(text) if read is None else read
         how = "an interpreter's code writes it"
         reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)
