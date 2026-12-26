@@ -102,6 +102,7 @@ test_onboard_changes
 test_onboard_es3
 test_onboard_first_run
 test_onboard_fix_2
+test_onboard_kept
 test_preflight
 test_preflight_rules
 test_preflight_token

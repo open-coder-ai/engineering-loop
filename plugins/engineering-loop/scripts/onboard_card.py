@@ -62,10 +62,10 @@ def tests_line(words, commands, form):
     return filled(words[form], tests=" and ".join(map(coded, commands)))
 
 
-def card(repo, name, plan, commands, full=False, note="", limits=None, form="tests"):
+def card(repo, name, plan, commands, full=False, note="", limits=None, form="tests", runs=()):
     """Return the card's lines for a first run. `plan`: onboard.project's; `commands`: its test commands; `note`: words
     after the notes' place; `limits`: (runs, tokens), said on the full path, where they stop a run; `form`: which line
-    of the table says the tests."""
+    of the table says the tests; `runs`: every command setup runs in the project's folder."""
     words, rows = table(), table()["rows"]
     end = words["end"] if plan["is_repo"] and git(repo, "remote", check=False) else words["end_no_remote"]
     steps = list(words["full" if full else "light"])
@@ -83,6 +83,8 @@ def card(repo, name, plan, commands, full=False, note="", limits=None, form="tes
     lines += ["", "| " + " | ".join(words["table"]) + " |", "|---|---|"]
     lines += [filled("| " + " | ".join(row) + " |", **slots) for row in shown]
     lines += ["", tests_line(words, commands, form)]
+    if runs:
+        lines.append(filled(words["runs"], folder=path_shown(plan["root"]), commands=", ".join(map(coded, runs))))
     lines += [filled(words["limit"], runs=str(limits[0]), tokens=f"{int(limits[1]):,}")] if full and limits else []
     lines += [words["models"] if full else words["helpers"], "",
               words["change_own_hooks" if own else "change"], "", words["ask"]]

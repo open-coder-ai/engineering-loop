@@ -14,7 +14,7 @@ import loop_gate
 import loop_paths
 import onboard_detect
 import onboard_remote
-from onboard_undo import first_missing_parent
+from onboard_undo import first_missing_parent, never_replace
 
 TO_DETECT = check_settings.TO_DETECT
 
@@ -133,11 +133,12 @@ def specs_repo(plan, undo):
     if not os.path.isdir(os.path.join(path, ".git")):
         made = first_missing_parent(path)
         os.makedirs(path, exist_ok=True)
-        if made:
-            undo.remove_tree("the specs folder", made)
+        undo.remove_tree("the specs folder" if made else "the .git folder made in the specs folder",
+                         made or os.path.join(path, ".git"))
         plan["specs_made"] = True
     undo.restore_file("the specs repo's .gitignore", os.path.join(path, loop_paths.IGNORE))
     undo.restore_exclude(path, plan["root"])
+    undo.restore_file("the claim of the project folder", os.path.join(path, plan["name"], loop_paths.CLAIM))
     undo.restore_file("the saved links", os.path.join(loop_paths.home(), "repos.json"))
     if home_made := first_missing_parent(loop_paths.home()):
         undo.remove_tree("the loop's own folder", home_made)
@@ -163,6 +164,7 @@ def identity(plan):
 
 def settings_file(plan, paths, undo):
     """Write the complete settings file, claim the project folder; return the files to commit (specs-relative)."""
+    never_replace(paths["settings"], plan["specs"])
     if not os.path.isdir(paths["folder"]):
         undo.remove_tree("the project folder in the specs repo", first_missing_parent(paths["folder"]))
     undo.restore_file("the claim of the project folder", os.path.join(paths["folder"], loop_paths.CLAIM))
@@ -220,8 +222,8 @@ def commit(plan, paths, files):
 def github_remote(plan):
     """Create the private GitHub specs repository and make it the specs repo's origin (the last step before the commit,
     since a GitHub repository is not taken back: a failure after it says it stays and the next run reuses it)."""
-    if plan["remote"] != "github":
-        return
+    if plan["remote"] != "github" or loop_paths.run_git(plan["specs"], "remote", "get-url", "origin")[0] == 0:
+        return  # a folder with its own remote keeps it
     try:
         url = onboard_remote.make_github(plan)
     except ValueError as error:

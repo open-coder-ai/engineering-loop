@@ -8,6 +8,7 @@ import interpreter
 import lean_setup
 import loop_paths
 import onboard_card
+import onboard_detect
 import onboard_short
 import onboard_suites
 import records_place
@@ -133,6 +134,21 @@ def applied(repo, wishes, project, full=False):
     return plan, [chosen, *more] if chosen else [], form
 
 
+def run_by_setup(plan, tests, form, full):
+    """Return every command setup runs in the project's folder. The short setup (not `full`) runs the tests the card
+    names, but none the person typed, and the lint command; `--first-run --try-commands` runs what is detected."""
+    if plan.get("kept"):
+        return []
+    found = onboard_detect.commands(plan["root"])
+    lint = [found["lint"]["command"]] if "lint" in found else []
+    if full:
+        unit = found.get("unit")
+        return [*([unit["command"], *(one["command"] for one in unit.get("more", []))] if unit else []), *lint]
+    if form == "tests_ask":  # the answer is to come: any of these may run beside it
+        return [*(one["command"] for one in onboard_suites.offered(plan["root"])), *lint]
+    return [*tests[1 if form == "tests_typed" else 0:], *lint]
+
+
 def difference(old, new):
     """Return the lines of a changed card that the first one did not have, with the question."""
     ask = new[-1]
@@ -167,9 +183,11 @@ def card_lines(repo, name, project, wishes, full=False, limits=None):
     """Return (the plan, the card's lines or, with changes, only the changed ones)."""
     note = lean_setup.gone(repo)
     plan, tests, form = applied(repo, {}, project, full)
-    first = onboard_card.card(repo, name, plan, tests, full, note, limits, form)
+    first = onboard_card.card(repo, name, plan, tests, full, note, limits, form,
+                              run_by_setup(plan, tests, form, full))
     if not wishes:
         return plan, first
     plan, tests, form = applied(repo, wishes, project, full)
     note = "" if plan["why"] == "named" else note
-    return plan, difference(first, onboard_card.card(repo, name, plan, tests, full, note, limits, form))
+    return plan, difference(first, onboard_card.card(repo, name, plan, tests, full, note, limits, form,
+                                                     run_by_setup(plan, tests, form, full)))

@@ -52,7 +52,7 @@ import records_place
 import records_setup
 import onboard_status
 from loop_md import console_replace
-from onboard_undo import Undo
+from onboard_undo import Undo, never_replace
 
 WSL = "WSL (Windows Subsystem for Linux): in PowerShell run `wsl --install` once, then `wsl`, and start the loop there"
 
@@ -150,12 +150,12 @@ def checked(args):
     try:
         paths = loop_paths.resolve(plan["root"])
     except loop_paths.NotSet:
-        return plan
-    if os.path.exists(paths["settings"]):
+        paths = None
+    if paths and os.path.exists(paths["settings"]):
         raise make.StepFailed(f"{paths['settings']} already exists: {check_settings.edit_hint()}")
-    if args.specs or not os.path.isdir(paths["specs"]):  # another folder was named, or the saved one is gone
-        return plan
-    plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
+    if paths and not args.specs and os.path.isdir(paths["specs"]):  # no other folder named, the saved one there
+        plan["specs"], plan["remote"] = paths["specs"], plan["remote"] or "saved"
+    never_replace(os.path.join(plan["specs"], plan["name"], loop_paths.SETTINGS), plan["specs"])
     return plan
 
 
@@ -198,8 +198,7 @@ def run(args):
     if kept:
         return project_repo.stopped(kept, project_line)
     print(f"onboard: done: specs repo {plan['specs']}, settings file {paths['settings']}")
-    print("onboard: specs remote: " + (f"pushed to origin over {plan.get('specs_form') or 'the saved form'}" if pushed
-                                       else "none (" + remote.LOCAL_NOTE + ")"))
+    print("onboard: specs remote: " + remote.said(plan, pushed))
     if project_line:
         print("onboard: " + project_line)
     if not args.short:

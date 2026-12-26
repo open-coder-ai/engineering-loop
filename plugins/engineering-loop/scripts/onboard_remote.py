@@ -18,6 +18,7 @@ PROJECT_FILE_FIX = ("the project's origin is a path, which the loop's own git ne
                     "lean run, take it off for a local run, which ends with the commits on your branch, without a "
                     "pull request; then run this again")
 LOCAL_NOTE = ("local only: a single direct run works, a project run needs a specs repo with a remote it can push to")
+STAYS = "the notes stay on this computer"
 NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 SCP = re.compile(r"^[\w.-]+@[\w.-]+:")
@@ -214,8 +215,20 @@ def reachable(plan):
                          + fix(plan["specs"], remote))
 
 
+def said(plan, pushed):
+    """Return the words on where the notes went."""
+    if pushed:
+        return f"pushed to origin over {plan.get('specs_form') or 'the saved form'}"
+    if loop_paths.run_git(plan["specs"], "remote", "get-url", "origin")[0] == 0:
+        return "not pushed: " + STAYS
+    return f"none ({LOCAL_NOTE}); {STAYS}"
+
+
 def push(plan):
-    """Push the specs repo's branch to its origin (when it has one); raise RemoteKept when that fails."""
+    """Push the specs repo's branch to its origin when this run asked for it (`--remote github`); raise RemoteKept
+    when that fails."""
+    if plan.get("remote") != "github":
+        return False
     code, remote, _ = loop_paths.run_git(plan["specs"], "remote", "get-url", "origin")
     if code != 0 or not remote:
         return False

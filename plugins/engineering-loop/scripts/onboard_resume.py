@@ -4,6 +4,7 @@ import re
 
 import loop_paths
 import onboard_project as project_repo
+import onboard_remote as remote
 
 GITHUB = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 
@@ -28,18 +29,23 @@ def finish(args):
         return None
     if not paths or not os.path.exists(paths["settings"]):
         return None
-    plan = {"root": root, "specs": paths["specs"], "project_created": None, "project_form": None}
+    plan = {"root": root, "specs": paths["specs"], "project_created": None, "project_form": None,
+            "remote": args.remote}
     if args.project_remote == "github" and unpushed(root):
         origin = loop_paths.git(root, "remote", "get-url", "origin") or ""
         found = GITHUB.search(origin)
         plan["project_created"] = found.group(1) if found else origin
-    if not (plan["project_created"] or unpushed(paths["specs"])):
+    left = unpushed(paths["specs"])
+    if left and args.remote != "github":
+        print(f"onboard: {remote.STAYS}: `--remote github` pushes them")
+        left = False
+    if not (plan["project_created"] or left):
         return None
     pushed, project_line, kept = project_repo.pushes(plan)
     if kept:
         return project_repo.stopped(kept, project_line)
     print(f"onboard: done: the pushes that were left are finished (specs repo {plan['specs']})")
-    print("onboard: specs remote: " + ("pushed to origin" if pushed else "none"))
+    print("onboard: specs remote: " + ("pushed to origin" if pushed else "none"))  # none: not asked, or no origin
     if project_line:
         print("onboard: " + project_line)
     return 0
