@@ -75,6 +75,8 @@ def check_commands(ctx):
                             f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
                             f"{default} (the bootstrap included) and check it out, then run this again")
     failed, shown, unrun = [], [], []
+    settings = suite_clone.settings_of(ctx["root"])
+    ctx["keep"] = suite_clone.kept(settings)
     with tempfile.TemporaryDirectory() as where:
         try:
             tree = suite_clone.checkout(ctx["root"], where, head)
@@ -82,7 +84,8 @@ def check_commands(ctx):
         except suite_clone.Failed as error:
             return "fail", f"{error}; a person must check the production clone"
         # the driver runs the suite with its own PYTHON* variables: the same three in a hand run, so a pass means both
-        env = {**toolchain.with_venv(suite_clone.environment(tree=tree), ctx["root"]), **NO_USER_SITE}
+        env = {**toolchain.with_venv(suite_clone.environment(tree=tree, keep=ctx["keep"]),
+                                      ctx["root"]), **NO_USER_SITE}
         env.pop("PYTHONPYCACHEPREFIX", None)  # a driver-private folder, which a hand run cannot have
         for command in commands:
             wait = new.waits(ctx, command, tree)
@@ -96,11 +99,14 @@ def check_commands(ctx):
                 failed.append(f"`{command}` exited {code}" + (f": {reason}" if reason else ""))
                 shown += [] if shown else [f"    output of `{command}`:"] + [f"    | {line}" for line in tail(why)]
     if failed:
-        names = suite_clone.dropped()
+        names = suite_clone.dropped(keep=ctx["keep"])
+        said = " ".join(suite_clone.said(settings or "engineering-loop.md", ctx["keep"]))
         without = f" and without {', '.join(names)}" if names else ""
         return "fail", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
                         f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
-                        "(a test that needs a credential cannot be an approved command), or correct preflight.md"
+                        "(a test that needs a git or GitHub credential cannot be an approved command), or correct "
+                        "preflight.md"
+                        + (f". {said}" if said else "")
                         + "".join("\n" + line for line in shown))
     later_on = "; not run, a feature makes what they test: " + "; ".join(unrun) if unrun else ""
     if len(unrun) == len(commands):
