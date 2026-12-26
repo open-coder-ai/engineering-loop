@@ -180,19 +180,19 @@ def write_hint(command):
     return WRITE_HINT if "<<" in command and re.search(r"(?<![<>&\d])>>?[ \t]*[\w./~-]+|\btee\b", command) else ""
 
 
-# a line that only puts a here-document with a quoted end word into a Markdown note, after a cd or mkdir at most
+# a line that only puts a here-document with a quoted end word into a note or a new file, after a cd or mkdir at most
 NOTE_OPEN = re.compile(
     r"""(?:(?:cd|mkdir)[ \t][^;&|<>'"`$\\(){}]*&&[ \t]*)?cat[ \t]*"""
-    r"""(?:>>?[ \t]*[\w./~-]+\.md[ \t]*<<(?P<tabs>-?)[ \t]*(?P<q>['"])(?P<end>\w+)(?P=q)"""
-    r"""|<<(?P<tabs2>-?)[ \t]*(?P<q2>['"])(?P<end2>\w+)(?P=q2)[ \t]*>>?[ \t]*[\w./~-]+\.md)[ \t]*""")
+    r"""(?:>>?[ \t]*[\w./~-]+\.(?:md|txt|rst|py)[ \t]*<<(?P<tabs>-?)[ \t]*(?P<q>['"])(?P<end>\w+)(?P=q)"""
+    r"""|<<(?P<tabs2>-?)[ \t]*(?P<q2>['"])(?P<end2>\w+)(?P=q2)[ \t]*>>?[ \t]*[\w./~-]+\.(?:md|txt|rst|py))[ \t]*""")
 # what may stand on the other lines without a note's text ever being run
 BESIDE = re.compile(r"(?:cd|mkdir|cat|echo|printf|ls|head|tail|wc|grep|true|test"
                     r"|git[ \t]+(?:add|status|diff|log|commit))(?![\w.-])")
 
 
 def without_notes(command):
-    """Return the command without the body of each here-document that is only written to a Markdown note, where no
-    other line could run it; else the command as it is."""
+    """Return the command without the body of each here-document that is only written to a .md, .txt, .rst or .py
+    file, where no other line could run it; else the command as it is."""
     lines, kept, others, quoted, at = command.split("\n"), [], [], False, 0
     while at < len(lines):
         found = NOTE_OPEN.fullmatch(lines[at])
@@ -212,5 +212,7 @@ def without_notes(command):
     for part in (part.strip() for line in others for part in re.split(r"[;&|]", line)):
         if part and not BESIDE.match(part) or any(mark in part for mark in ("$(", "`", "<(", ">(")):
             return command
+        if part.startswith("git") and any(".py" in line for line in kept):
+            return command  # a hook of git's may run the tests, the new file among them
     return "\n".join(kept)
 

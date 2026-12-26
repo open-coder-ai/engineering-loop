@@ -18,6 +18,7 @@ import re
 
 import loop_paths
 from gate_heredoc import without_notes
+from gate_layout2_home import without_messages
 import person_step
 from gate_reads_forms import without_patterns
 
@@ -138,7 +139,7 @@ def chain(*parts, gap=_SEPARATORS):
 
 
 CLEARING = (
-    chain(r"\benv\b(?!:)", r"\s(?:-(?=[0A-Za-z]*i)[0A-Za-z]+(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment")
+    chain(r"\benv\b(?!:)", r"\s(?:-(?=[0v]*i)[0A-Za-z]+(?![\w-])|-(?=\s)|" + prefixes("--ignore-environment")
           + r")"),  # env -i
     chain(r"\benv\b(?!:)", r"\s(?:-[0A-Za-z]*u\s*|" + prefixes("--unset") + r"[= ]\s*)['\"]?" + _END),  # env -u NAME
     chain(r"\bunset\b", r"\b" + _END),  # unset NAME
@@ -219,12 +220,29 @@ def linked_step(command):
 # the programs a line with a text search may hold beside it, for the search's pattern to be left out
 
 
+QUOTED = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*\"""")
+# programs that only keep, print or search a quoted text, and a bare env or printenv, which only prints
+KEEPS_TEXT = re.compile(r"(?:git[ \t]+(?:add|commit|tag|log|status|diff|push|grep)|gh[ \t]+(?:pr|issue|release)"
+                        r"|grep|rg|echo|printf|cd|ls|head|tail|wc|true)(?![\w.-])|(?:env|printenv)$")
+
+
+def without_said(command):
+    """Return the command with its messages and search patterns emptied (without_messages), where every part of the
+    line starts a program that only keeps, prints or searches them; else the command as it is."""
+    expanded = re.sub(r"'[^']*'", "''", command)
+    bare = QUOTED.sub('""', command)
+    if "$(" in expanded or "`" in expanded or re.search(r"[<>(\\]", bare):
+        return command
+    parts = (part.strip() for part in re.split(r"[;&|\n]", bare))
+    return without_messages(command) if all(KEEPS_TEXT.match(part) for part in parts if part) else command
+
+
 def clearing(command):
     """Return the refusal for a command line that clears or sets an agent marker (CLAUDECODE, AI_AGENT,
     CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
-    text = command = without_patterns(without_notes(command or ""))
+    text = command = without_patterns(without_said(without_notes(command or "")))
     set_marker, named = MARKER_SET.search(text), re.search(_M, text)
     found = chained(CLEARING, text) or set_marker and set_marker.group(0)
     if not found and named and (PIPED_IN.search(text) or chained(CODE_NAMING, text) is not None):
