@@ -174,7 +174,7 @@ def load(spec_dir):
             continue
         event = parse_event(line)
         if event is None:
-            hint = "; a cut last line is dropped by 'repair'" if number == last else ""
+            hint = "; a cut last line is dropped by 'repair'" if number == last else f"; {way_on(log_path(spec_dir))}"
             stop(f"{log_path(spec_dir)} line {number} is not an event written by 'record'{hint}")
         events.append(event)
     return fill_late_tokens(events)

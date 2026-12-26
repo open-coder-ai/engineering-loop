@@ -18,6 +18,7 @@ test_project_step_layout2
 test_records_accept
 test_records_edges
 test_records_full
+test_records_old_notes
 test_records_owner
 test_records_place
 test_records_small

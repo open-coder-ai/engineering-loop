@@ -8,7 +8,7 @@ import interpreter
 import loop_paths_files as files
 from loop_paths_say import own_command
 from records_place import (
-    COPY, DOUBT, FOLDER, TAKEN, held_here, inside, main_root, own_place, refused, same, standing, stranger,
+    COPY, DOUBT, FOLDER, TAKEN, held_here, id_of, inside, main_root, own_place, refused, same, standing, stranger,
     write_id,
 )
 
@@ -92,6 +92,26 @@ def left_out(loop, main):
         return loop.run_git(folder, "check-ignore", "-q", "--no-index", "--", FOLDER)[0] == 0
 
 
+def old_notes(root, loop):
+    """Return the words on notes of an earlier setup in the project that this machine's loop home does not know (a lost
+    home, a new machine), with the one command that keeps them; else ''."""
+    main = main_root(root)
+    place = os.path.join(main, FOLDER)
+    try:
+        projects = loop.load()["projects"]
+    except loop.NotSet:
+        return ""
+    if standing(projects, main)[0] != TAKEN or not id_of(place):
+        return ""
+    beside = main + "-specs"
+    if os.path.lexists(beside):
+        beside = main + "-old-notes"
+    words = [interpreter.path_word(one.replace("\\", "/")) for one in (place, beside)]
+    return (f"Notes of an earlier setup lie in {place}; this machine does not know them, so they are not read. If they "
+            f"are yours and you want to go on with them, run: mv {words[0]} {words[1]} && "
+            + own_command("set --specs", words[1]))
+
+
 def unfit(folder):
     """Return why an existing folder cannot become the records repository, or ''."""
     if not os.path.lexists(folder) or os.path.isdir(os.path.join(folder, ".git")):
@@ -161,7 +181,8 @@ def made_ready(loop, path, root, init):
     main = main_root(root)
     answered = own_place(path, main) and standing(projects, main)[0] == DOUBT  # the person says: it was moved here
     if why := refused(path, root) or ("" if answered else stranger(path, root, projects)) or left_behind(path, root):
-        return why
+        old = old_notes(root, loop) if own_place(path, main) else ""
+        return f"{why}. {old}" if old else why
     if init and not os.path.isdir(os.path.join(path, ".git")):
         return new_repository(loop, path, own_place(path, main_root(root)))
     return ""

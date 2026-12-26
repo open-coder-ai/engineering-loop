@@ -143,6 +143,10 @@ class Accept(Steps):
         log = os.path.join(self.top, ".run", "run-log.jsonl")
         records_witness.write(self.home, log, "not an event\n{\"kind\": \"stage\", \"stage\": \"ship\", "
                                  "\"time\": \"2026-01-01T00:00:00Z\"}\n", "the log")
+        code, out = self.loop("collect_run_summary.py", "write", self.top)
+        self.assertEqual(code, 2, out)
+        self.assertIn("line 1 is not an event", out)
+        self.assertIn(STEP, out)
         code, out = self.loop("collect_run_summary.py", "repair", self.top)
         self.assertEqual(code, 1, out)
         self.assertIn(STEP, out)
