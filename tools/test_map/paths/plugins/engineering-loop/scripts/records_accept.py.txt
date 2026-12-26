@@ -1,2 +1,3 @@
+test_figure
 test_records_accept
 test_records_steps

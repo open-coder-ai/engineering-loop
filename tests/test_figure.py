@@ -88,6 +88,7 @@ LIBRARIES = (
     # ES-2: intake's settings sync and the person's accept of a preflight fail; the preflight and the format check import
     "sync_settings.py", "preflight_accept.py", "check_backlog_consistency.py",
     "specs_remote.py",  # SPECS-REMOTE-STEP: a person's step that gives the specs repo its remote; not a stage's check
+    "records_accept.py",  # a person's step for a lost or damaged copy of the notes; not a stage's check
     "onboard.py", "onboard_make.py", "onboard_undo.py", "onboard_remote.py", "loop_paths_gh.py",
     "onboard_doctor.py", "onboard_project.py", "onboard_fix.py", "onboard_resume.py", "onboard_status.py",
     "onboard_detect.py", "onboard_first.py",
