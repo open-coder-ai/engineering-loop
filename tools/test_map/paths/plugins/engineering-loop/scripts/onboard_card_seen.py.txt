@@ -1,3 +1,4 @@
+test_card_mark
 test_figure
 test_onboard_card
 test_skill_commands
