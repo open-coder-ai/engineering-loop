@@ -106,7 +106,7 @@ class JudgeCoreRun:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
             else:
-                hidden = gate_wrappers.hidden(tokens, program_name, command, folder)
+                hidden = gate_wrappers.hidden(tokens, program_name, command, folder, self.source)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
                                                                           outer=hidden)
@@ -136,7 +136,7 @@ class JudgeCoreRun:
             hidden = None
             for _ in range(SCRIPT_DEPTH):
                 marker = tokens[0].startswith("<")
-                hidden = None if marker else gate_wrappers.hidden(tokens, program_name, command, folder)
+                hidden = None if marker else gate_wrappers.hidden(tokens, program_name, command, folder, self.source)
                 if not hidden or hidden[0] != "wrapper":
                     break
                 tokens = tokens[hidden[1]:]

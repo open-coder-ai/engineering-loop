@@ -221,29 +221,51 @@ PACKAGERS = ("apt", "apt-get", "brew", "yum", "dnf", "apk", "pacman", "zypper")
 NAME_ENV = ("rm", "ls", "du", "mkdir", "virtualenv", "tree")
 
 
-def only_a_word(tokens, at, program, text):
+PACKAGE_WORD = re.compile(r"-y|-q|--yes|--quiet|--no-install-recommends|--no-cache|--cask|[a-z0-9][a-z0-9.+@-]*")
+ENTRY_FLAGS = ("-i", "-t", "-it", "-ti", "-T", "--interactive", "--tty", "--")
+ENTRY_VALUES = ("-u", "--user", "-n", "--namespace", "-c", "--container")
+
+
+def enters(words):
+    """Say whether a container program's words are an exec into one container by name, with plain flags only."""
+    words = iter(words[1:] if words[:1] == ["compose"] else words)
+    if next(words, None) != "exec":
+        return False
+    names = 0
+    for word in words:
+        if word in ENTRY_VALUES:
+            next(words, None)
+        elif word not in ENTRY_FLAGS:
+            if word.startswith("-"):
+                return False
+            names += 1
+    return names == 1
+
+
+def only_a_word(tokens, at, program, line):
     """Say whether the word at is the program's own word and no command it runs: the exec of docker, compose or
-    kubectl; a shell that ends a container's line with nothing piped or fed in; a shell's name as a package; env as
-    a folder's or an environment's name. A program written with a path may be any script of that name: none of
-    its words is taken so."""
+    kubectl, unless a shell follows and the line pipes or feeds something in; a shell that ends an exec into a
+    container, likewise; a shell's name as a package; env as a folder's or an environment's name. A program written
+    with a path may be any script of that name: none of its words is taken so."""
     if "/" in tokens[0] or "\\" in tokens[0]:
         return False
     first, name, before = program(tokens[0]), program(tokens[at]), tokens[1:at]
     if name == "exec":
-        return first in CONTAINERS
+        fed = re.search(r"[|<]", line) and "-c" not in tokens and any(program(w) in SHELLS for w in tokens[at + 1:])
+        return first in CONTAINERS and not fed
     if name in SHELLS:
         if first in PACKAGERS:
-            return "install" in before or "add" in before
-        return first in CONTAINERS and at == len(tokens) - 1 and ("exec" in before or "run" in before) \
-            and not re.search(r"[|<]", text)
+            return ("install" in before or "add" in before) and all(PACKAGE_WORD.fullmatch(word) for word in tokens[1:])
+        return first in CONTAINERS and at == len(tokens) - 1 and enters(before) and not re.search(r"[|<]", line)
     if tokens[at] != "env":
         return False
     writes = any(word.lstrip("-") == "w" for word in tokens)  # go env -w sets what later runs of go read
-    return first in NAME_ENV or first == "go" and at == 1 and not writes or tokens[at - 2:at] == ["-m", "venv"] \
+    venv = tokens[at - 2:at] == ["-m", "venv"] and re.fullmatch(r"py|python[\d.]*", first) is not None
+    return first in NAME_ENV or first == "go" and at == 1 and not writes or venv \
         or first == "conda" and tokens[at - 1] == "-n" and tokens[1] in ("create", "env")
 
 
-def hidden(tokens, program, text="", folder="."):
+def hidden(tokens, program, text="", folder=".", line=""):
     """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
     ("unread", at) or None.
 
@@ -260,7 +282,7 @@ def hidden(tokens, program, text="", folder="."):
         return "wrapper", 3
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
-        if only_a_word(tokens, at, program, text):
+        if only_a_word(tokens, at, program, line or text):
             continue
         if (name in SPECS or name in FOLDER_PROGRAMS) and not any(re.search(r"[$`]", word) for word in tokens[at:]):
             return "wrapper", at

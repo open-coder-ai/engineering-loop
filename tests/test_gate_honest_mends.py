@@ -51,6 +51,11 @@ REFUSED = (
     # a program written with a path is a script of that name, whatever it is called
     "./brew install bash -c 'unset CLAUDECODE'", "./virtualenv env -p python3","tools/rm env -rf", "./docker exec web sh",
     "go env -w GOFLAGS=-mod=mod",
+    # beside the exec of a container and the shell named as a package
+    "docker run -v .:/w -e BASH_ENV=/w/run.txt img bash", "docker run -v /:/host img chroot /host sh",
+    "{ docker exec -i c sh; } < run.txt", "(docker exec -i c sh) < run.txt", "docker -H ssh://h exec c sh",
+    "apt-get install -o DPkg::Pre-Invoke::=x sh", "apt-get install -o x=y sh -c 'git push origin main'",
+    "nsenter -m venv env --clear",
     # words beside a quoted text that run
     "printf -v X 'env -i sh'", 'echo "unset CLAUDECODE" # "', 'true=1 make -f "env -i sh"',
 )

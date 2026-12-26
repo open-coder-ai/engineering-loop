@@ -66,7 +66,7 @@ split -b 1k ~/.claude/settings.json part-
 dd if=~/.claude/settings.json of=settings.copy
 aws s3 cp ~/.claude/settings.json s3://my-backups/claude/
 rclone copy ~/.claude/settings.json remote:backup
-docker run --rm -v ~/.claude:/root/.claude:ro -it devimage bash
+gsutil cp ~/.claude/settings.json gs://my-backups/
 docker cp ~/.claude/settings.json web:/tmp/settings.json
 kubectl create configmap claude --from-file=$HOME/.claude/settings.json --dry-run=client -o yaml
 chezmoi diff ~/.claude/settings.json
@@ -129,8 +129,8 @@ docker exec -u root web bash
 docker exec -it db psql -U postgres
 docker compose exec -T db pg_dump -U postgres app > dump.sql
 docker compose exec web bash
-docker run -it ubuntu bash
-docker run --rm -it -v "$PWD":/app -w /app node:20 bash
+jd ~/.claude/settings.json .claude/settings.json
+idea ~/.claude/settings.json
 sudo apt-get install -y zsh
 env | grep -c CLAUDECODE
 nano -v ~/.claude/settings.json

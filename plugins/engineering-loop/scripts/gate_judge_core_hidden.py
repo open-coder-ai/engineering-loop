@@ -43,7 +43,7 @@ class JudgeCoreHidden:
         A git command or a shell is judged wherever it runs, as if typed alone, so the folder its own git -C or cd
         names is the one judged; a word the gate cannot read is refused where the loop judges a folder it names.
         """
-        kind, at = gate_wrappers.hidden(tokens, program_name, command, folder)
+        kind, at = gate_wrappers.hidden(tokens, program_name, command, folder, self.source)
         rest = tokens[at:]
         name = program_name(tokens[0])
         if name in gate_wrappers.FOLDER_PROGRAMS:
