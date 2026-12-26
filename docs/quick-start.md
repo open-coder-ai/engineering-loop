@@ -5,7 +5,7 @@ pre-action hook, and what checks the others: [Getting started](getting-started.m
 
 The video shows the setup of a project (bigger work). A small task needs no second repository.
 
-<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. One command makes both repos. Ready. Start with one idea."></picture>
+<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. A project: one command, both repos. Ready. Start with one idea."></picture>
 
 **1. Install, in a terminal (two lines):**
 
@@ -30,23 +30,23 @@ To remove, in a terminal:
 
     claude plugin uninstall engineering-loop@engineering-loop
 
-The first time, it asks you once to set up: your test command, the git hooks, and where its notes go (`.engineering-loop/` in your project, left out of every commit; nothing of them is published). Then:
+The first time, it asks you once to set up: your test command, the git hooks, and where its notes go
+(`.engineering-loop/` in your project, left out of every commit; nothing of them is published). Then:
 
-1. **One line: who builds.** In Claude Code a small, clear task goes to the small model, the rest to the middle one; a session that already runs that model builds itself
-   ([who builds](who-builds.md)).
+1. **One line: who builds.** In Claude Code a small, clear task goes to the small model, the rest to the middle one; a
+   session that already runs that model builds itself ([who builds](who-builds.md)).
 2. **It builds.** No brief to approve. It runs your test and lint commands without asking: you see them the first time,
    and a change to the settings file waits for your Allow.
 3. **A program checks.** Your old tests as they stood before the change; a new test red without it and green with it;
-   files you did not name; secrets; new packages.
-   A second model reads the change against your request, unless it only adds documents or new tests. Its open finding stops the pull
-   request until it is fixed or you accept it.
+   files you did not name; secrets; new packages. A second model reads the change against your request, unless it only
+   adds documents or new tests. Its open finding stops the pull request until it is fixed or you accept it.
 4. **You merge.** The end says of each sentence of your request *done, shown by* a test, *not shown* or *not done*. The
    pull request is on a `loop/<name>` branch, and the loop watches CI.
 
-There is no pull request with a broken or newly red test, a secret, an old test weakened though you did not ask,
-a broken rule of your project or an open finding of the second reader; it says what is wrong and where the work is. While it runs
-you can say "not this, but that", "forget it", "no commit", "no push" or "no pull request".
-[What it does not do](limits.md).
+There is no pull request with a broken or newly red test, a secret, an old test weakened though you did not ask, a
+broken rule of your project or an open finding of the second reader; it says what is wrong and where the work is. While
+it runs you can say "not this, but that", "forget it", "no commit", "no push" or "no pull request". [What it does not
+do](limits.md).
 
 The full path (`--full`) has a brief you approve, a plan, tests locked before the code, and fresh agents that review and
 verify. Its cost and time and this path's are not measured for this version.
@@ -117,9 +117,9 @@ A few more exist only for a fault or an amendment (`accept`, `amend`, `amend --c
 session, so changing an approved split is not a command you type either; [Reference](reference.md) lists each.
 
 **6. Windows.** WSL is the supported way for everything: in PowerShell run `wsl --install` once, then `wsl`, and do the
-steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). The loop's tests pass
-on native Windows; a person's real run there is still missing. For now use WSL for real work.
-Strict mode needs Linux (see [Compatibility](compatibility.md)).
+steps above inside it (install Claude Code, `git` and `gh` there as on any Linux and sign `gh` in). The loop's tests
+pass on native Windows; a person's real run there is still missing. For now use WSL for real work. Strict mode needs
+Linux (see [Compatibility](compatibility.md)).
 
 **7. What you type, and why.** In a first run, only these, each one yours because no prompt of the app can carry it:
 
