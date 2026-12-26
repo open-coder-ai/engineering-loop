@@ -10,7 +10,6 @@ import os
 
 import loop_paths
 import records_witness_past as past
-from interpreter import path_word
 from loop_md import clean_text
 from records_witness_files import (
     RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
@@ -22,7 +21,6 @@ LINKED = "not a plain file"
 SETTINGS = "notes.config"  # beside the copy: the settings of the records' own git
 BACK = "The loop's notes in {top} were not as the loop left them, and were put back: {names}."
 KEPT = " What lay there is kept as files in {folder}."
-PAST = " The history that lay there can be read with: git --git-dir={path} log aside-past"
 UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot say that these are the loop's: {names}. "
            "Nothing was changed. A person looks at them and takes them away; what they approved is then asked again")
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
@@ -40,7 +38,7 @@ def words(place, back, history, lay):
     listed = [*(["their git history"] if history else []), *names[:MOST], *more]
     said = BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
     said += KEPT.format(folder=lay) if lay else ""
-    return said + (PAST.format(path=path_word(place.store.path)) if history == past.KEPT else "")
+    return said + (history if history != past.LOST else "")
 
 
 def begun(home, path):
