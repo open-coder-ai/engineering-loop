@@ -8,6 +8,7 @@ import subprocess
 import unittest
 
 from helpers import write
+from test_records_steps import Steps
 from test_records_witness import LOCK, LOG, SPEC, TOP, Witnessed, witness
 
 NEW = "single/crown"
@@ -368,6 +369,57 @@ class Stashed(Own):
         self.back("tests-lock.json (gone)")
 
 
-del Witnessed
+class Reserved(Steps):
+    """The name of a feature that was taken away."""
+
+    def test_a_name_whose_folder_still_holds_something_is_refused_in_words(self):
+        write(self.project, "single/bare/left.txt", "x\n")
+        code, out = self.loop("loop_features.py", "add", "--name", "bare", "--split", "single")
+        self.assertEqual(code, 2, out)
+        self.assertNotIn("Traceback", out)
+        self.assertIn("left.txt", out)
+
+    def test_a_feature_goes_with_the_commands_the_words_name_and_its_name_is_free_again(self):
+        write(self.specs, ".gitignore", ".run/\n")
+        write(self.top, "spec.md", "# Spec top\n")
+        self.assertEqual(self.lock()[0], 0)
+        self.assertEqual(self.loop("collect_run_summary.py", "record", self.top, "lead", "--model", "opus")[0], 0)
+
+        def commit(*words):
+            """Commit all there is after a git command."""
+            self.git(*words, repo=self.specs)
+            self.git("commit", "-q", "-m", "a person's", repo=self.specs)
+        rel = os.path.relpath(self.top, self.specs)
+        commit("add", "-A")
+        commit("rm", "-r", "-q", rel)
+        self.assertIn("keep_run_log.py", self.loop("loop_features.py", "list")[1])
+        self.assertEqual(self.loop("keep_run_log.py", self.top)[0], 0)
+        commit("add", "-A")
+        code, out = self.loop("keep_run_log.py", self.top, "--remove-run")
+        self.assertEqual(code, 0, out)
+        commit("rm", "-r", "-q", rel)
+        code, out = self.loop("loop_features.py", "list")
+        self.assertIn("no features", out)
+        self.assertFalse(os.path.lexists(self.top))
+        code, out = self.loop("loop_features.py", "add", "--name", "top", "--split", "single")
+        self.assertEqual(code, 0, out)
+
+    def test_the_gate_goes_by_no_feature_that_was_taken_away(self):
+        write(self.top, "spec.md", "# Spec top\n")
+        self.assertEqual(self.lock()[0], 0)
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "all", repo=self.specs)
+        self.git("rm", "-r", "-q", os.path.relpath(self.top, self.specs), repo=self.specs)
+        self.git("commit", "-q", "-m", "away", repo=self.specs)
+        self.loop("loop_features.py", "list")
+        self.assertFalse(os.path.lexists(self.top))
+        self.git("checkout", "-q", "-b", "loop/top")
+        write(self.repo, "tests/test_one.py", "import unittest  # weaker\n")
+        self.git("add", "-A")
+        code, out = self.loop("loop_gate.py", "check", "commit")
+        self.assertNotEqual(code, 0, out)
+
+
+del Steps, Witnessed
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ from loop_features_git import (
     has_upstream,
     in_git,
     lock_folder,
+    new_folder,
     prepare,
     prepare_paths,
     push,
@@ -33,8 +34,7 @@ from loop_features_state import (
     state_of,
     status_of,
 )
-from loop_md import clean_text as shown
-from loop_md import write_atomic
+from loop_md import clean_text as shown, write_atomic
 from loop_paths import Failed, NotSet, run_git
 
 TEMPLATE = """# Feature: {name}
@@ -179,7 +179,7 @@ def reserve(paths, name, wanted):
             print(f"no split existed: created {shown(split)}")
         folder = os.path.join(paths["folder"], split, name)
         token = uuid.uuid4().hex
-        os.mkdir(folder)
+        new_folder(folder)
         files = [loop_paths.write_claim({**paths, "folder": os.path.join(paths["folder"], split)}, name, token),
                  os.path.join(folder, loop_paths.FEATURE_FILE)]
         write_atomic(files[1], TEMPLATE.format(name=name))

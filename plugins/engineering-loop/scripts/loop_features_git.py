@@ -97,6 +97,17 @@ def lock_folder(paths):
     return loop_paths.locked(paths["folder"])
 
 
+def new_folder(folder):
+    """Make a feature's folder; what lies there already, and is no feature, is a person's to look at."""
+    try:
+        os.mkdir(folder)
+    except FileExistsError:
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) and not os.path.islink(folder) else []
+        held = ": it holds " + ", ".join(shown(name) for name in names[:5]) if names else ""
+        raise Failed(f"{shown(folder)} is there already, though it is no feature{held}. A person looks at it and moves "
+                     "it away, or the feature gets another name") from None
+
+
 def settle(paths, files, message):
     """Commit exactly these files in the specs repo, when it is a git repository."""
     if in_git(paths):
