@@ -6,6 +6,7 @@ import os
 import re
 import time
 
+import interpreter
 import loop_paths
 from gate_confread_lock import OPEN_SAFELY, lock_taken
 from loop_paths_files import NotSet
@@ -18,8 +19,13 @@ HINT = "engineering-loop-seen"  # in the records' git folder: the copy's commit 
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 WAIT, PAUSE = 5, 0.02  # seconds for another step's turn, and between two tries
 LIMIT = 120  # seconds one git call may take
-LOST = ("the loop's home keeps a copy of this project's notes, and {what}. Nothing was changed. A person puts "
-        "{path} back from a backup, or runs the step again if the system was only busy{said}")
+ACCEPT = interpreter.script_command(os.path.join(os.path.dirname(os.path.abspath(__file__)), "records_accept.py"),
+                                   "accept-notes").replace("{", "{{").replace("}", "}}")  # it is put in a template
+LOST = ("the loop's home keeps a copy of this project's notes in {path}, and {what}. Nothing was changed. Run the step "
+        "again; if this comes back, a person runs this in the project's folder: " + ACCEPT + "{said}")
+BUSY = "another step of the loop is using the notes' copy in {path}, so nothing was changed; run the step again"
+HOME = ("the loop's home at {path} can't be written ({why}), so nothing was changed. Make that folder writable, then "
+        "run the step again")
 
 
 class Unvouched(NotSet):
@@ -66,16 +72,17 @@ class Store:
     @contextlib.contextmanager
     def turn(self):
         """Hold the copy for one look or one write. The lock is the system's own: it ends with its holder."""
-        os.makedirs(self.folder, mode=0o700, exist_ok=True)
         path, until = os.path.join(self.folder, "lock"), time.monotonic() + WAIT
         try:
+            os.makedirs(self.folder, mode=0o700, exist_ok=True)
             descriptor = os.open(path, os.O_RDWR | os.O_CREAT | OPEN_SAFELY, 0o600)
         except OSError as error:
-            raise self.lost(f"its lock cannot be opened ({error.strerror})") from error
+            raise Unvouched(HOME.format(path=os.path.dirname(os.path.dirname(self.folder)),
+                                        why=error.strerror)) from error
         try:
             while not lock_taken(descriptor):
                 if time.monotonic() > until:
-                    raise self.lost("another step of the loop is using it")
+                    raise Unvouched(BUSY.format(path=self.folder))
                 time.sleep(PAUSE)
             yield self
         finally:

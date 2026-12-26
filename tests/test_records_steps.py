@@ -207,7 +207,8 @@ class Gate(Steps):
         self.assertNotEqual(code, 0, out)
         for said in (self.gate('git commit -m "feat: x"'), out):
             self.assertIn("holds no copy of the notes", said)
-            self.assertIn("A person looks at them and takes them away", said)
+            self.assertIn("A person reads them and then runs: ", said)
+            self.assertIn("records_accept.py accept-notes --repo", said)
             self.assertNotIn("Traceback", said)
 
     def test_another_command_is_not_looked_at_for(self):

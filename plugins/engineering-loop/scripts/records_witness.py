@@ -15,7 +15,7 @@ from loop_md import clean_text
 from records_witness_files import (
     RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
 )
-from records_witness_store import HINT, RECORDS, Unvouched, blob_id
+from records_witness_store import ACCEPT, HINT, RECORDS, Unvouched, blob_id
 
 MOST = 5  # names a line lists
 LINKED = "not a plain file"
@@ -24,10 +24,10 @@ BACK = "The loop's notes in {top} were not as the loop left them, and were put b
 KEPT = " What lay there is kept as files in {folder}."
 PAST = " The history that lay there can be read with: git --git-dir={path} log aside-past"
 UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot say that these are the loop's: {names}. "
-           "Nothing was changed. A person looks at them and takes them away; what they approved is then asked again")
+           "Nothing was changed. A person reads them and then runs: " + ACCEPT + ' --repo "{top}"')
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
-         "from a backup?). Nothing was changed. A person puts the newer home back, or takes {path} away and these "
-         "with it, so that they are made again: {names}")
+         "from a backup?): {names}. Nothing was changed. A person puts the newer home back, or reads them and then "
+         "runs: " + ACCEPT + ' --repo "{top}"')
 SWEPT = "{name} was changed while the step was at work, and was put back; run the step again"
 TWICE = "another step wrote {name} in the meantime, so nothing was written; run the step again"
 

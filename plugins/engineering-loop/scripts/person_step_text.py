@@ -41,6 +41,8 @@ WHAT = {
            "first; nothing is contacted now",
     "accept-row": "accept one open blocking row of the reader, {target}, so the pull request is no longer refused "
                   "for it at that tree (changed code voids it); read the row and the reason first",
+    "accept-notes": "take the loop's notes of {target} as they are now as its own copy: read each approval and tests "
+                    "lock first, as later steps believe them; the old copy is kept aside",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }
@@ -94,6 +96,11 @@ def target(words):
         found = specs_remote.args_of(words)
         return (f"origin at {found[1]} to the specs repo {found[0]}" if found
                 else "nothing: the script refuses these words")
+    if words[0] == "accept-notes":
+        import records_accept  # here, not at the top: only this prompt reads the notes
+        lines = records_accept.shown(value("--repo") or ".")
+        more = f" (and {len(lines) - 20} more)" if len(lines) > 20 else ""
+        return f"repo {value('--repo') or '.'}" + (": " + "; ".join(lines[:20]) + more if lines else "")
     if words[0] in ("reopen", "amend"):
         return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"

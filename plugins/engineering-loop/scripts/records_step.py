@@ -81,6 +81,11 @@ def own(path):
     return witness.place_of(loop_paths.home(), path) is not None
 
 
+def records_of(path):
+    """Return the records folder a path lies in, for a command that names it."""
+    return witness.place_of(loop_paths.home(), path).top.replace("\\", "/")
+
+
 def raw(path):
     """Return a record's text as it lies there, '' when there is none: what `was` is compared with."""
     return (witness.bytes_of(path) or b"").decode("utf-8", "surrogateescape")

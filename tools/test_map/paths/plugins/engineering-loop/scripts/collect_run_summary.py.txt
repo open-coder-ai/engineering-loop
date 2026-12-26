@@ -41,6 +41,7 @@ test_no_git
 test_open_findings
 test_open_runs_and_tokens
 test_project_close_finish
+test_records_accept
 test_records_steps
 test_records_sweeps
 test_reply_shapes
