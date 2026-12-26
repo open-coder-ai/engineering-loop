@@ -235,7 +235,7 @@ class Features(Own):
     def test_a_committed_removal_counts_once_the_run_is_over(self):
         self.over()
         self.take()
-        self.assertIn("removal of single/top was committed", self.held())
+        self.assertIn("single/top was committed in the loop's notes and no run of it is open", self.held())
         self.assertEqual("", self.held())
         self.assertFalse(os.path.lexists(self.path(TOP)))
         write(self.project, LOCK, "{\"tasks\": 0}\n")  # a lock laid there afterwards is nobody's
@@ -276,7 +276,7 @@ class Features(Own):
         self.git("branch", "-D", "loop/top")
         self.noted("back again")
         self.take()
-        self.assertIn("removal of single/top was committed", self.held())
+        self.assertIn("single/top was committed in the loop's notes and no run of it is open", self.held())
         self.assertFalse(os.path.lexists(self.path(TOP)))
 
     def branch(self, text):
@@ -291,7 +291,7 @@ class Features(Own):
         self.branch("x")
         self.git("merge", "-q", "--no-ff", "-m", "merged", "loop/top")
         self.take()
-        self.assertIn("removal of single/top was committed", self.held())
+        self.assertIn("single/top was committed in the loop's notes and no run of it is open", self.held())
 
     def test_a_branch_merged_here_alone_is_not_merged_where_there_is_a_remote(self):
         self.over()
@@ -304,7 +304,7 @@ class Features(Own):
         self.git("update-ref", "refs/remotes/origin/main", "main")  # as a fetch after the merge there
         self.noted("back again")
         self.take()
-        self.assertIn("removal of single/top was committed", self.held())
+        self.assertIn("single/top was committed in the loop's notes and no run of it is open", self.held())
 
     def test_a_lock_that_is_gone_from_a_folder_that_is_still_there_comes_back(self):
         self.over()
