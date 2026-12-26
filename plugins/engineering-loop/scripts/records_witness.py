@@ -14,7 +14,7 @@ import records_witness_past as past
 from interpreter import path_word
 from loop_md import clean_text
 from records_witness_files import (
-    RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
+    TRUSTED, bytes_of, kind, on_disk, place_of, put_file, respelled, run_of, run_there, stray, trusted, unknown,
 )
 from records_witness_store import HINT, RECORDS, Unvouched, blob_id
 
@@ -28,6 +28,7 @@ UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot sa
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
          "from a backup?). Nothing was changed. A person puts the newer home back, or takes {path} away and these "
          "with it, so that they are made again: {names}")
+NOTE = ". If no home was ever put back, a person deletes {hint} and runs the step again: the home's copy then counts"
 SWEPT = "{name} was changed while the step was at work, and was put back; run the step again"
 TWICE = "another step wrote {name} in the meantime, so nothing was written; run the step again"
 
@@ -67,9 +68,12 @@ class Turn:
             loop_paths.ANCHORS.pop(os.path.realpath(place.top), None)  # this step wrote it; git's guard reads it anew
         self.hint = os.path.join(self.git, HINT)
         noted = (bytes_of(self.hint) or b"").decode("ascii", "replace").strip()
-        if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]):
-            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk))))
         self.held = self.store.listed() if RECORDS in self.refs else {}
+        self.twins = respelled(place.top, self.disk, self.held)
+        if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]) and any(
+                kind(name) in ("program", "fixed") for name in self.differing()):  # else the copy says the same as they
+            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk)))
+                            + NOTE.format(hint=self.hint))
         self.was, self.now, self.history = past.look(self.store, self.refs, place.top, made)
 
     def opened(self):
@@ -87,24 +91,20 @@ class Turn:
         self.store.save(self.step, changes, self.refs.get(RECORDS))
         self.refs[RECORDS] = self.store.refs()[RECORDS]
 
-    def run_there(self, name):
-        """Say whether the `.run/` a working file belongs to is there: then a file that is not was moved or deleted by
-        the run itself."""
-        return os.path.isdir(os.path.join(self.place.top, *run_of(name).split("/")[:-1], RUN))
-
     def differing(self):
         """Return {name: why} of every record that is not as the loop left it."""
         why = {}
         for name in {*self.held, *self.disk}:
             data = self.disk.get(name)
             if kind(name) == "working":
-                if name in self.held and not self.run_there(name):
+                if name in self.held and not run_there(self.place.top, name):
                     why[name] = "gone"
                 continue
             if name not in self.held and kind(name) != "program":
                 continue
             if name not in self.disk:
-                why[name] = "gone"
+                if name not in self.twins or kind(name) != "written":  # a text may be given other letters
+                    why[name] = "gone"
             elif data is None:
                 why[name] = LINKED
             elif name not in self.held:
@@ -117,6 +117,9 @@ class Turn:
         """Put every record back that is not as the loop left it; return {name: why}. Nothing on the first look."""
         if RECORDS not in self.refs:
             return {}
+        if texts := {name: other for name, other in self.twins.items() if kind(name) == "written"}:
+            self.save({**dict.fromkeys(texts), **{other: self.disk[other] for other in texts.values()}})
+            self.held = self.store.listed()
         why = self.differing()
         gone.stashed(self, why)
         if lost := [name for name, one in why.items() if one == "gone"]:
@@ -129,6 +132,8 @@ class Turn:
         kept = self.store.contents(self.held[name] for name in why if name in self.held) if why else {}
         for name in sorted(why):
             data = kept[self.held[name]] if name in self.held else None
+            if name in self.twins:
+                put_file(self.place.top, name, None)  # or it would keep the other letters
             put_file(self.place.top, name, data)
             self.disk.pop(name, None)
             if data is not None:
@@ -163,7 +168,7 @@ def looked(home, path, step="", edit=None, later=False):
     the next look."""
     place = place_of(home, path)
     if place is None:
-        return None
+        return stray(home, path)
     if not step and not place.store.there() and not unknown(on_disk(place.top)):
         return ""  # nothing there to believe yet: a look leaves no trace
     with place.store.turn():

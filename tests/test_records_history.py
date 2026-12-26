@@ -268,16 +268,43 @@ class Features(Own):
 
     def test_a_feature_whose_branch_is_there_is_not_over(self):
         self.over()
-        self.git("branch", "loop/top")
+        self.branch("x")
         self.take()
         said = self.held()
-        self.assertIn("branch -d loop/top", said)
+        self.assertIn("branch -D loop/top", said)
         self.assertEqual("{\"tasks\": 1}\n", self.text(LOCK))
         self.git("branch", "-D", "loop/top")
         self.noted("back again")
         self.take()
         self.assertIn("removal of single/top was committed", self.held())
         self.assertFalse(os.path.lexists(self.path(TOP)))
+
+    def branch(self, text):
+        """Give the project a branch loop/top with a commit of its own."""
+        self.git("checkout", "-q", "-b", "loop/top")
+        write(self.repo, "made.txt", text)
+        self.commit("feat: made")
+        self.git("checkout", "-q", "main")
+
+    def test_a_merged_branch_that_was_left_lying_keeps_no_run_open(self):
+        self.over()
+        self.branch("x")
+        self.git("merge", "-q", "--no-ff", "-m", "merged", "loop/top")
+        self.take()
+        self.assertIn("removal of single/top was committed", self.held())
+
+    def test_a_branch_merged_here_alone_is_not_merged_where_there_is_a_remote(self):
+        self.over()
+        self.branch("x")
+        self.git("merge", "-q", "--no-ff", "-m", "merged", "loop/top")
+        self.git("remote", "add", "origin", "https://example.com/acme/tool.git")
+        self.git("update-ref", "refs/remotes/origin/main", "main~1")
+        self.take()
+        self.assertIn("its run is not over", self.held())
+        self.git("update-ref", "refs/remotes/origin/main", "main")  # as a fetch after the merge there
+        self.noted("back again")
+        self.take()
+        self.assertIn("removal of single/top was committed", self.held())
 
     def test_a_lock_that_is_gone_from_a_folder_that_is_still_there_comes_back(self):
         self.over()

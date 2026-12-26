@@ -6,7 +6,7 @@ import os
 import loop_paths
 from interpreter import path_word
 from loop_md import clean_text
-from records_witness_files import RUN, kind
+from records_witness_files import RUN, fold, kind, plain
 from records_witness_past import commit_of
 from records_witness_store import Unvouched, blob_id
 
@@ -19,7 +19,7 @@ RENAMED = "{old} was renamed to {new} in the loop's notes: its lock and its log 
 OPEN = (" The removal of {old} was committed, but its run is not over, so the folder came back. A person first {end}, "
         "then commits the removal again.")
 KEPT_LOG = "ends the run (keep_run_log.py {folder}, a commit of the notes, keep_run_log.py {folder} --remove-run)"
-BRANCH = "deletes its branch once that is merged or given up (git -C {main} branch -d loop/{name})"
+BRANCH = "deletes its branch once that is merged or given up (git -C {main} branch -D loop/{name})"
 
 
 def feature_of(name):
@@ -40,7 +40,7 @@ def deleted(store, *words):
     for row in rows:
         about = row.split()
         if len(about) == 5 and about[0].startswith(b":"):
-            found.setdefault(os.fsdecode(next(rows, b"")), set()).add(about[2].decode("ascii"))
+            found.setdefault(plain(os.fsdecode(next(rows, b""))), set()).add(about[2].decode("ascii"))
     return found
 
 
@@ -50,24 +50,36 @@ class Past:
     def __init__(self, turn):
         store, self.turn = turn.store, turn
         rows = store.git("ls-tree", "-r", "-z", "--name-only", "--full-tree", turn.now).split(b"\0")
-        self.tree = {os.fsdecode(row) for row in rows if row}  # the files of the last commit
+        self.tree = {plain(os.fsdecode(row)) for row in rows if row}  # the files of the last commit
         self.new = deleted(store, "diff", turn.was, turn.now) if turn.was and turn.was != turn.now else {}
         self.old = deleted(store, "log", "--format=", turn.now)
-        self.there = {feature_of(name) for name in self.tree} | self.tree | {
-            feature_of(name) for name in turn.disk if RUN not in name.split("/")}  # the features that are still there
+        lie = {feature_of(plain(name)) for name in turn.disk if RUN not in fold(name).split("/")}
+        self.there = {feature_of(name) for name in self.tree} | self.tree | lie  # the features that are still there
         self.taken = {feature_of(name) for name in (*self.new, *self.old)}
 
     def file_away(self, name):
         """Say whether a commit took this one text away: since the last look, or with the very words the copy holds,
         which the history then keeps."""
+        ident, name = self.turn.held[name], plain(name)
         return kind(name) not in ("program", "fixed") and name not in self.tree \
-            and (name in self.new or self.turn.held[name] in self.old.get(name, ()))
+            and (name in self.new or ident in self.old.get(name, ()))
 
     def folder_away(self, folder):
         """Say whether a commit took a feature's whole folder away: nothing of it is in the last commit, and nothing
         but a run's working files is in the folder."""
-        return folder in self.taken and folder not in self.there \
+        return plain(folder) in self.taken and plain(folder) not in self.there \
             and not os.path.islink(os.path.join(self.turn.place.top, *folder.split("/")))
+
+
+def merged(main, ref):
+    """Say whether all commits of a branch are in the default branch: the remote's, where the project has one."""
+    if not (remote := loop_paths.run_git(main, "remote"))[1]:
+        names = ["refs/heads/main", "refs/heads/master"] if remote[0] == 0 else []
+    else:
+        names = [f"refs/remotes/origin/{name}" for name in ("HEAD", "main", "master")]
+    there = (name for name in names if loop_paths.run_git(main, "rev-parse", "-q", "--verify", name)[0] == 0)
+    default = next(there, "")
+    return bool(default) and loop_paths.run_git(main, "merge-base", "--is-ancestor", ref, default)[0] == 0
 
 
 def still_open(turn, folder):
@@ -80,7 +92,8 @@ def still_open(turn, folder):
     if full and under(names, f"{folder}/{RUN}"):  # a small run has only its log there, and goes by the loop's home
         return KEPT_LOG.format(folder=path_word(os.path.join(turn.place.top, *folder.split("/"))))
     main = os.path.dirname(turn.place.top)
-    if loop_paths.run_git(main, "show-ref", "--verify", "--quiet", f"refs/heads/loop/{name}")[0] != 1:
+    if loop_paths.run_git(main, "show-ref", "--verify", "--quiet", f"refs/heads/loop/{name}")[0] != 1 \
+            and not merged(main, f"refs/heads/loop/{name}"):
         return BRANCH.format(main=path_word(main), name=clean_text(name))
     ident = turn.held.get(f"{split}/status.json")
     status = json.loads(turn.store.contents([ident])[ident]) if ident else {}
