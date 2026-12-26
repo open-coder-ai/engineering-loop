@@ -1,6 +1,9 @@
-"""Gate: one question of any command: does it write to a target it names, and is that one of the person's settings
-files or the folder they lie in? A program not known to only read the file it names is taken to write it."""
+"""Gate: does a command write to a target it names, and is that one of the person's settings files, their folder, or
+the sealed store? For the settings the forms that write are listed: a person reads those files all day, and a program
+that only names one passes, though an unknown program could write it. Nobody reads the store by hand, so there a
+program not known to only read the file it names is taken to write it."""
 import bisect
+import fnmatch
 import os
 import re
 import shlex
@@ -12,11 +15,13 @@ import gate_trust
 import loop_paths
 from gate_once import once
 
-KEEPS_CONTENT = ("chmod", "chown", "chgrp", "chattr", "setfacl", "cd", "pushd", "export", "declare", "local")
 ELSEWHERE = ("rm", "find")  # gate_person_settings.folder_refusal and the written paths judge these
 TRANSFERS = ("cp", "ln", "install", "rsync", "mv", "scp")  # they write where they put, and only read a source
 SCP_VALUES = "PiFSoclJD"
-READER_OUTPUT = {"sort": ("-o", "--output"), "tree": ("-o",), "base64": ("-o", "--output"), "openssl": ("-out",)}
+OUTPUTS = {"sort": ("-o", "--output"), "tree": ("-o",), "base64": ("-o", "--output"), "openssl": ("-out",),
+           "curl": ("-o", "--output"), "wget": ("-O", "--output-document", "-o", "--output-file")}
+TAKES = ("rm", "unlink", "rmdir", "mv", "shred", "truncate", "tee", "sponge", "touch")  # each operand is changed
+EDITS_IN_PLACE = ("sed", "gsed", "perl")  # with -i
 SECOND_OUTPUT = ("uniq", "xxd")  # the second plain word is the file written
 SENDS = ("-T", "--upload-file")  # the value is read and sent
 UNPACKERS = ("tar", "bsdtar", "unzip", "7z", "7za", "cpio")
@@ -128,17 +133,37 @@ def scp_lands(args, folder):
 
 
 def fetched(program, args, folder):
-    """Return the folder a download lands a settings file in, else ''."""
+    """Return the folder a download lands a settings file in, else ''. A URL that ends in no name lands none; -J takes
+    the server's name, which may be any."""
     into = values(args, INTO[program])
+    served = program == "curl" and any(re.fullmatch(r"-[A-Za-z]*J[A-Za-z]*|--remote-header-name", w) for w in args)
     here = program == "wget" and not values(args, ("-O", "--output-document")) or program == "curl" and (
-        "--remote-name" in args or "--remote-name-all" in args
-        or any(re.fullmatch(r"-[A-Za-z]*[OJ][A-Za-z]*", word) for word in args))
+        served or "--remote-name" in args or "--remote-name-all" in args
+        or any(re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in args))
     if not into and not here:
         return ""
     names = [os.path.basename(word.split("?")[0]) for word in args if "://" in word]
-    if names and all(name and name not in settings.CONFIG_FILES for name in names):
+    if names and not served and not any(name in settings.CONFIG_FILES for name in names):
         return ""
     return next((word for word in into or ["."] if holds(word, folder)), "")
+
+
+def spares(program, args):
+    """Say whether an unpacking names members and none of them can be a settings file at the top of the folder."""
+    if any(word.startswith(("--strip", "--transform", "--wildcards")) for word in args):
+        return False
+    given = values(args, ("-f", "--file", "-d", *INTO[program]))
+    words = [word for word in plain(args) if word not in given]
+    if program in ("tar", "bsdtar") and args and not args[0].startswith("-"):
+        words = words[2 if "f" in args[0] else 1:]  # the mode word, then the archive
+    elif program == "unzip":
+        words = words[1:]  # the archive
+    elif program not in ("tar", "bsdtar"):
+        return False
+    members = [word.removeprefix("./").rstrip("/") for word in words]
+    return bool(members) and not any(
+        member in ("", ".") or "/" not in member and any(fnmatch.fnmatchcase(name, member)
+                                                          for name in settings.CONFIG_FILES) for member in members)
 
 
 def unpacked(program, args, folder):
@@ -152,6 +177,8 @@ def unpacked(program, args, folder):
             if at == 0 or word.startswith("-")))
     if not extracts or "--to-stdout" in args or program in ("tar", "bsdtar") and any(
             re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", word) for word in args):
+        return ""
+    if spares(program, args):
         return ""
     return next((word for word in values(args, INTO[program]) or ["."] if holds(word, folder)), "")
 
@@ -173,9 +200,13 @@ def cleaned(args, folder):
 
 
 def fed(args, folder, source):
-    """Return the settings file a find on the line hands to args, the program xargs or parallel runs, else ''."""
+    """Return the settings file a find on the line hands to args, the program xargs or parallel runs, else ''. Only a
+    program that removes or writes what it is handed counts."""
+    if args[:1] and os.path.basename(args[0]) == "busybox":
+        args = args[1:]
     name = os.path.basename(args[0]) if args else ""
-    if not name or name in KEEPS_CONTENT or gate_trust.reads_only(name, args[1:]):
+    edits = name in EDITS_IN_PLACE and any(re.match(r"-[A-Za-z]*i|--in-place", word) for word in args)
+    if name not in TAKES and not edits:
         return ""
     return once(("found by find", source, folder), lambda: found_on(source, folder))
 
@@ -214,43 +245,49 @@ def stored_at(program, args, folder):
 
 
 def writes_at(program, args, folder):
-    """Return the settings file, or their folder, that a command writes, else ''."""
+    """Return the settings file, or their folder, that a command writes in one of the listed forms, else ''."""
     if program == "git":
-        if "clean" in args:
-            return cleaned(args, folder)
-        if any(word in gate_trust.GIT_READS for word in args):
-            return ""
-    if program in READER_OUTPUT:
-        return next((found for word in values(args, READER_OUTPUT[program])
-                     if (found := named_file(word, folder))), "")
-    if program in SECOND_OUTPUT:
-        return next((found for word in plain(args)[1:2] if (found := named_file(word, folder))), "")
+        return cleaned(args, folder) if "clean" in args else ""
     if program == "scp":
         return scp_lands(args, folder)
-    if program in KEEPS_CONTENT or program in ELSEWHERE or program in TRANSFERS or gate_trust.language(program) \
-            or gate_trust.reads_only(program, args):
-        return ""
+    words = values(args, OUTPUTS.get(program, ()))
+    words += plain(args) if program in ("sponge", "shred") else []
+    words += plain(args)[1:2] if program in SECOND_OUTPUT else []
+    if found := next((found for word in words if (found := named_file(word, folder))), ""):
+        return found
     if program in ("wget", "curl") and (found := fetched(program, args, folder)):
         return place(found, folder)
     if program in UNPACKERS and archive_target(program, args) is None and (found := unpacked(program, args, folder)):
         return place(found, folder)
-    files = held()
-    words = written_words(program, args)
-    return next((found for word in words if (found := named_file(word, folder, files))), "")
+    return ""
+
+
+def applet_writes(program, args, folder):
+    """Return the settings file that a busybox applet writes by its operands, else ''."""
+    if program == "dd":
+        words = [word[3:] for word in args if word.startswith("of=")]
+    elif program in TAKES or program == "sed" and any(word.startswith(("-i", "--in-place")) for word in args):
+        words = plain(args)
+    else:
+        return ""
+    return next((found for word in words if (found := named_file(word, folder))), "")
 
 
 def refusal(program, args, folder, start):
-    """Return the refusal for a command that writes a settings file it names, from a repository the loop judges."""
+    """Return the refusal for a command that writes a settings file or the sealed store, from a repository the loop
+    judges."""
+    applet = ""
     if program == "busybox" and args:
         program, args = os.path.basename(args[0]), args[1:]
         if program in ELSEWHERE + TRANSFERS:
             gone = settings.folder_refusal(program, args, folder, start) if program != "scp" else []
             last = named_file(args[-1], folder) if args else ""
             return gone or (settings.said(last, program, folder, start) if last else [])
+        applet = applet_writes(program, args, folder)
     stored = stored_at(program, args, folder)
     if stored:
         return settings.said(stored, program, folder, start, text=gate_records.STORE_REFUSAL)
-    name = writes_at(program, args, folder)
+    name = applet or writes_at(program, args, folder)
     return settings.said(name, program, folder, start) if name else []
 
 

@@ -11,7 +11,7 @@ from gate_once import once
 FILES = (".claude/settings.json", ".claude/settings.local.json", ".claude.json")
 CONFIG_FILES = ("settings.json", "settings.local.json", ".claude.json")  # below the folder CLAUDE_CONFIG_DIR names
 REFUSAL = ("{name} is not changed by an agent ({how}): the person's own agent settings can switch hooks and plugins "
-           "off; a person changes them.")
+           "off; a person changes them. To only read it, use cat, jq or the Read tool.")
 COPIES = re.compile(r"\b(?:copytree|unpack_archive)\s*\([^,]*,(?P<into>.*)|\bextractall\s*\((?P<all>.*)", re.S)
 QUOTED = re.compile(r"""['"]([^'"\n]+)['"]""")  # a copy's destination is read from these, never the source
 REMOVES = re.compile(r"rmtree|remove_tree|rm_r|\b(?:rename|move|replace|rm|rmdir)(?:Sync)?\s*\(|Deno\.remove")
