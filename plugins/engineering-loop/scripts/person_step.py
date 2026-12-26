@@ -1,11 +1,12 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Nineteen commands are a person's: `check_backlog.py approve`, `lean_record.py accept-row`,
+Twenty-one commands are a person's: `check_backlog.py approve`, `lean_record.py accept-row`,
 `lean_commands.py accept-commands`, `loop_features.py ship`,
 `project_step.py` `reopen` and `resume --lift-stop`, `loop_gate.py accept-config`, `project_run.py` `accept`,
 `amend`, `unpark`, `clear-session`, `resume --lift-stop` and `resume --approval`, `close_review.py accept-finding`,
 `preflight_accept.py` `accept-check` and `accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`,
-`folder_backend.py snapshot` and `specs_remote.py add`; `amend --cancel` is `amend` too.
+`folder_backend.py snapshot`, `specs_remote.py add`, `onboard.py remove` and `loop_gate.py git-hooks remove`;
+`amend --cancel` is `amend` too.
 In a person's own terminal
 they run as they always have. (The bootstrap push, `git push origin <default>`, is the same prompt, no grant.)
 In an agent's shell they run only with a grant the plugin's PreToolUse hook wrote when it sent that exact command to
@@ -42,12 +43,13 @@ from person_step_script import (  # noqa: F401
 from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, refusal, signal_phrase, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
-         "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config",),
+         "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config", "git-hooks"),
          "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check", "accept-settings"),
-         "dry_run.py": ("clean",), "onboard.py": ("doctor",), "folder_backend.py": ("snapshot",),
+         "dry_run.py": ("clean",), "onboard.py": ("doctor", "remove"), "folder_backend.py": ("snapshot",),
          "specs_remote.py": ("add",), "lean_record.py": ("accept-row",)}
 STEPS["lean_commands.py"] = ("accept-commands",)
-FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",)}  # + a word
+FLAGGED = {"resume": ("--lift-stop", "--approval"), "clean": ("--failed-too",), "doctor": ("--fix",),
+           "git-hooks": ("remove",)}  # a step only with one of these words
 FLAGGED_FOR = {("project_step.py", "resume"): ("--lift-stop",)}  # one script's own flags, where they differ
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"

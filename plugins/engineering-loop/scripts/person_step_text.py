@@ -37,6 +37,9 @@ WHAT = {
     "doctor --fix": "change what this machine lacks, and nothing else: {target}",
     "snapshot": "take a snapshot of {target}: hash every file under it into the store and print the head, which you "
                 "keep as the anchor where the agent cannot write; read the head it prints",
+    "remove": "take the loop out of {target}: what goes and what stays is listed below",
+    "git-hooks remove": "remove the loop's git hooks from {target}: its own unchanged ones only, so git no longer "
+                        "runs the loop's checks",
     "add": "add the remote {target}: the specs repo is pushed to that address from then on, so read the address "
            "first; nothing is contacted now",
     "accept-row": "accept one open blocking row of the reader, {target}, so the pull request is no longer refused "
@@ -102,7 +105,8 @@ def target(words):
 def ask_reason(script, words, path=None):
     """Return the text the person reads in the permission prompt: what the step does, for what, that it is theirs,
     and the full path of the script it runs when that is given."""
-    flag = {"resume": "--approval", "amend": "--cancel", "clean": "--failed-too", "doctor": "--fix"}.get(words[0])
+    flag = {"resume": "--approval", "amend": "--cancel", "clean": "--failed-too", "doctor": "--fix",
+            "git-hooks": "remove"}.get(words[0])
     what = WHAT[f"{words[0]} {flag}" if flag and any(word.split("=")[0] == flag for word in words) else words[0]
                 ].format(target=target(words))
     where = f" The script: {path}." if path else ""

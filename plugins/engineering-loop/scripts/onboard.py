@@ -2,7 +2,7 @@
 
 Usage: onboard.py status [--repo REPO]
        onboard.py detect [--models-given] [--repo REPO]
-       onboard.py doctor [--fix] [--repo REPO]
+       onboard.py doctor [--fix] [--repo REPO] | remove [--notes] [--repo REPO] (a person's step)
        onboard.py run --model-explore M --model-write M --model-review M --model-lead M [--repo REPO]
                       [--specs FOLDER | --remote github|local] [--project-remote github|none] [--git-init]
                       [--runs N] [--tokens N|none] [--short [--test-command C] [--save-failing]]
@@ -28,9 +28,7 @@ on a fix that its answers need (the machine's always; GitHub's when `--remote` o
 `doctor --fix` installs what the failing lines lack, with the system's own package manager, in one fix shown with each
 package named and run only at the person's Allow (a person's step: onboard_fix.py), then checks again.
 `detect` makes nothing: it says what setup works out, the permissions asked and what is left to ask. `run --first-run`
-writes that and marks each default as changeable.
-`run` never overwrites a settings file that exists.
-"""
+writes that and marks each default as changeable. `run` never overwrites a settings file that exists."""
 import argparse
 import os
 import sys
@@ -45,6 +43,7 @@ import onboard_first
 import onboard_fix as fixer
 import onboard_make as make
 import onboard_project as project_repo
+import onboard_remove
 import onboard_short
 import onboard_remote as remote
 import onboard_resume
@@ -116,7 +115,7 @@ def status(args):
 
 
 def diagnose(args):
-    """Print the doctor's lines; exit 0 when none needs a fix, else 1. With --fix, install what is lacking first."""
+    """Print the doctor's lines; exit 0 when none needs a fix, else 1. --fix: install what is lacking first."""
     if args.fix:
         return fixer.fix(args, args.words, platform_stop())
     results = doctor.checks(args.repo, platform_stop())
@@ -238,6 +237,7 @@ def main(argv=None):
     mk.add_argument("--git-hooks", default="no", choices=("yes", "no"), help="install the loop's git hooks")
     det = onboard_first.add(commands, mk, project)
     crd = onboard_card.add(commands, project)
+    onboard_remove.add(commands)
     mk.set_defaults(run=run)
     for sub in (shw, doc, mk, det, crd):
         sub.add_argument("--repo", default=".", help="the project folder (default: current directory)")
