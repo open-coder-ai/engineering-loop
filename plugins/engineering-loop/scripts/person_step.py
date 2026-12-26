@@ -43,8 +43,9 @@ from person_step_script import (  # noqa: F401
 from person_step_text import ASK_MODES, WHAT, ask_reason, mode_refusal, refusal, signal_phrase, target  # noqa: F401
 
 STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "amend", "unpark", "clear-session", "resume"),
-         "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"), "loop_gate.py": ("accept-config", "git-hooks"),
-         "close_review.py": ("accept-finding",), "preflight_accept.py": ("accept-check", "accept-settings"),
+         "loop_features.py": ("ship",), "project_step.py": ("reopen", "resume"),
+         "loop_gate.py": ("accept-config", "git-hooks"), "close_review.py": ("accept-finding",),
+         "preflight_accept.py": ("accept-check", "accept-settings"),
          "dry_run.py": ("clean",), "onboard.py": ("doctor", "remove"), "folder_backend.py": ("snapshot",),
          "specs_remote.py": ("add",), "lean_record.py": ("accept-row",)}
 STEPS["lean_commands.py"] = ("accept-commands",)
