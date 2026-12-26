@@ -160,11 +160,14 @@ class Ship(LeanCase):
         self.pull = {"number": 7, "url": "u", "body": lean_end.body(self.ctx)}
         self.assertIn("No checks ran", self.step())
 
-    def test_gh_that_does_not_answer_cannot_ship(self):
+    def test_gh_that_does_not_answer_ends_with_the_checked_result(self):
         self.pushed()
         self.gh_error = "HTTP 502"
-        with self.assertRaisesRegex(lean_ship.CannotShip, "pull requests"):
-            lean_ship.ship(self.ctx)
+        out = self.step()
+        self.assertEqual(self.following, "")
+        self.assertIn("Each point of the request:", out)
+        self.assertIn("No pull request was opened, because gh answered with an error (HTTP 502)", out)
+        self.assertNotIn("Could not check", out)
 
     def test_nothing_checked_cannot_ship(self):
         self.record.pop("facts")

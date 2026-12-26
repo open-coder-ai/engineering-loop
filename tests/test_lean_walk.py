@@ -252,12 +252,16 @@ class Walks(Walking):
         self.assertIn(COMMIT, out)
         self.assertEqual(self.record()["step"], "end")
 
-    def test_an_end_whose_gh_does_not_answer_is_could_not_check(self):
+    def test_an_end_whose_gh_does_not_answer_still_gives_the_checked_result(self):
         out = self.follow(self.to_end())
         for line in commands(out):
             self.shell(line)
         write(self.env["ENGINEERING_LOOP_HOME"], "gh-down", "1")
-        self.assertIn("Could not check: ", self.step(next_line(out), code=2))
+        out = self.step(next_line(out))
+        self.assertIn(OVER, out)
+        self.assertIn("Each point of the request:", out)
+        self.assertIn("No pull request was opened, because gh answered with an error (HTTP 502)", out)
+        self.assertNotIn("Could not check", out)
 
     def test_broken_off_between_two_writes_the_reader_is_still_asked(self):
         out = self.reader_step()

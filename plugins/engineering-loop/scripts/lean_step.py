@@ -45,6 +45,7 @@ def parser():
     step.add_argument("--test-command", help="before setup, a change of the card: another test command, or none")
     step.add_argument("--git-hooks", help="before setup, a change of the card: yes or no")
     step.add_argument("--moved", action="store_true", help="the person says this project was moved here, not copied")
+    step.add_argument("--refused", action="store_true", help="git or gh refused the line this step printed")
     step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
     return made
 
@@ -147,6 +148,7 @@ def next_step(args):
                "inside a submodule. Have them put back as they were; or end the run with "
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
+    ctx.refused = args.refused  # of this call alone: never one of the run's flags
     lean_told.owe(ctx, [line for line in back.splitlines() if not line.startswith("DO:")])
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
     lean_commands.remember(repo, paths["settings"], text)  # only once they are printed

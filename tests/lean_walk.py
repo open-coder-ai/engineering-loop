@@ -54,6 +54,11 @@ home, words = os.environ["ENGINEERING_LOOP_HOME"], sys.argv[1:]
 held = os.path.join(home, "pr-" + os.path.basename(os.getcwd()) + ".json")
 if os.path.exists(os.path.join(home, "gh-down")):
     sys.exit("HTTP 502")
+says = os.path.join(home, "gh-says")  # the exit code, then the words on stderr: a gh that answers with an error
+if os.path.exists(says):
+    code, _, said = open(says).read().partition(" ")
+    sys.stderr.write(said)
+    sys.exit(int(code))
 if words[:2] == ["pr", "list"]:
     print(json.dumps([json.load(open(held))] if os.path.exists(held) else []))
 elif words[:2] in (["pr", "create"], ["pr", "edit"]):

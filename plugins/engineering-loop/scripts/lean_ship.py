@@ -83,8 +83,10 @@ def commit(ctx, names):
     there = [name for name in names if os.path.lexists(os.path.join(ctx.repo, name)) or name in held]
     add = f"{top} add -- {' '.join(map(shlex.quote, there))} && " if there else ""
     files = " ".join(map(shlex.quote, names))
-    slots = {"line": f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}",
-             "unrun": unrun_words(lean_end.held(ctx, "facts") or {})}
+    facts = lean_end.held(ctx, "facts") or {}
+    live = ask.barred(ctx.spec, facts, lean_end.held(ctx, "reader"))  # said before the person's work is committed
+    slots = {"line": f"{add}{top} commit -s -m '{lean_end.title(ctx)}' -- {files}", "unrun": unrun_words(facts),
+             "open": fill("step_open", rows="".join(f"\n  - {row}" for row in live)) if live else ""}
     if ask.head(ctx) in ((lean_end.held(ctx, "pr") or {}).get("ours") or []) and not ask.pushed(ctx):
         return fill("step_commit_left", names=lean_kept.some(names), **slots), again(ctx)
     return fill("step_commit", **slots), again(ctx)
@@ -110,6 +112,9 @@ def publish(ctx, pull, written):
         return fill("step_body_kept", why=held[0], path=word(path)), after
     if held:
         return held[0], again(ctx)
+    if getattr(ctx, "refused", False):  # the line was run and did not go through; gh shows the state it left
+        put(ctx, refused="pull")
+        return done(ctx, "not-run")
     opening = f"gh pr edit {pull['number']}" if pull else "gh pr create"
     marks = (lean_end.held(ctx, "pr") or {}).get("published") or []
     if (mark := written.split("\n", 1)[0]) not in marks:
@@ -135,7 +140,12 @@ def checks(ctx, pull):
     number = pull["number"]
     if no_checks_expected(ctx):
         return done(ctx, "not-run")
-    (state, names), at = ask.checks(ctx, number), ask.head(ctx)
+    at = ask.head(ctx)
+    try:
+        state, names = ask.checks(ctx, number)
+    except ask.GhFailed as error:
+        put(ctx, unread=str(error))
+        return done(ctx, "unread")
     held = lean_end.held(ctx, "pr") or {}
     if state == "passed":
         put(ctx, reported=names)
@@ -177,43 +187,67 @@ def ship(ctx):
     if broken:
         raise CannotShip(fill("cannot_name", names=", ".join(clean_text(name) for name in broken[:5])))
     try:
-        keep_own(ctx)
-        if ended := settled(ctx, facts, again(ctx)):  # a merge or a close by hand counts, a limit or not
-            return ended
-        limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
-        names = ask.uncommitted(ctx, facts)
-        if not names and not (facts.get("files") or {}).get("changed") and ask.unchanged(ctx):
-            if lost := lean_moved.lost_commit(ctx):
-                drop = lean_open.q("drop", ctx.feature)
-                return fill("step_commit_gone", sha=lost[:12], branch=ctx.branch, drop=drop), again(ctx)
-            put(ctx, over=facts.get("tree"))
-            built = only_built(ctx.repo, ctx.run)
-            return (fill("step_only_built", names=lean_end.listed(built)) if built else fill("step_nothing")), ""
-        if names and not facts.get("secrets") and limit != "no commit":
-            return unmade(ctx, facts, names, commit(ctx, names))
-        if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.remote(ctx):
-            return done(ctx, "not-run")
-        moved = ask.behind(ctx)
-        if not names and lean_moved.in_default(ctx, facts):
-            put(ctx, over=facts.get("tree"))
-            return fill("step_in_default", default=f"origin/{ctx.default}"), ""
-        if said := lean_moved.apart(ctx):
-            return said, again(ctx)
-        if moved:
-            return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
-        if not ask.pushed(ctx):
-            return push(ctx, facts), again(ctx)
-        if limit:
-            return done(ctx, "not-run")
-        pull = ask.open_pull(ctx)
-        reader = lean_end.held(ctx, "reader")
-        if not pull and ask.barred(ctx.spec, facts, reader):
-            return done(ctx, "not-run")
-        written = lean_end.block(facts, lean_end.seen(ctx.spec, lean_end.held(ctx, "choice")), reader)
-        if not pull or written not in (pull.get("body") or "").replace("\r\n", "\n"):
-            return publish(ctx, pull, written)
-        if (lean_end.held(ctx, "pr") or {}).get("number") != pull["number"]:
-            put(ctx, number=pull["number"], url=pull.get("url") or "")
-        return checks(ctx, pull)
+        try:
+            return steps(ctx, facts)
+        except ask.GhFailed as error:
+            return without_gh(ctx, error)
     except ask.CannotAsk as error:
-        raise CannotShip(fill("cannot_gh", why=error)) from error
+        raise CannotShip(fill("cannot_ask", why=error)) from error
+
+
+def without_gh(ctx, error):
+    """End with the checked result when gh is not there or does not answer: the pull request is one line of it."""
+    put(ctx, gh=str(error))
+    path = os.path.join(ctx.run, "pr-body.md")  # the text for whoever opens the pull request by hand
+    block = lean_end.block(lean_end.held(ctx, "facts"), lean_end.seen(ctx.spec, lean_end.held(ctx, "choice")),
+                           lean_end.held(ctx, "reader"))
+    if not os.path.isfile(path) or block not in read_text(path):
+        write_atomic(path, lean_end.body(ctx))
+    return done(ctx, "not-run")
+
+
+def steps(ctx, facts):
+    """Return the next step of a run whose facts name its files."""
+    keep_own(ctx)
+    if any((lean_end.held(ctx, "pr") or {}).get(name) for name in ("gh", "refused")):
+        put(ctx, gh="", refused="")  # what the last call met is asked again
+    if ended := settled(ctx, facts, again(ctx)):  # a merge or a close by hand counts, a limit or not
+        return ended
+    limit = lean_limits.stop(ctx.spec)  # the first step the person said the run must not take
+    names = ask.uncommitted(ctx, facts)
+    if not names and not (facts.get("files") or {}).get("changed") and ask.unchanged(ctx):
+        if lost := lean_moved.lost_commit(ctx):
+            drop = lean_open.q("drop", ctx.feature)
+            return fill("step_commit_gone", sha=lost[:12], branch=ctx.branch, drop=drop), again(ctx)
+        put(ctx, over=facts.get("tree"))
+        built = only_built(ctx.repo, ctx.run)
+        return (fill("step_only_built", names=lean_end.listed(built)) if built else fill("step_nothing")), ""
+    if names and not facts.get("secrets") and limit != "no commit":
+        return unmade(ctx, facts, names, commit(ctx, names))
+    if limit in ("no commit", "no push") or no_pull_request(facts) or not ask.origin(ctx):
+        return done(ctx, "not-run")
+    moved = ask.behind(ctx)
+    if not names and lean_moved.in_default(ctx, facts):
+        put(ctx, over=facts.get("tree"))
+        return fill("step_in_default", default=f"origin/{ctx.default}"), ""
+    if said := lean_moved.apart(ctx):
+        return said, again(ctx)
+    if moved:
+        return fill("step_merge", n=moved, line=f"git merge origin/{ctx.default}"), again(ctx)
+    if not ask.pushed(ctx):
+        if getattr(ctx, "refused", False):
+            put(ctx, refused="push")
+            return done(ctx, "not-run")
+        return push(ctx, facts), again(ctx)
+    if limit:
+        return done(ctx, "not-run")
+    pull = ask.open_pull(ctx)
+    reader = lean_end.held(ctx, "reader")
+    if not pull and ask.barred(ctx.spec, facts, reader):
+        return done(ctx, "not-run")
+    written = lean_end.block(facts, lean_end.seen(ctx.spec, lean_end.held(ctx, "choice")), reader)
+    if not pull or written not in (pull.get("body") or "").replace("\r\n", "\n"):
+        return publish(ctx, pull, written)
+    if (lean_end.held(ctx, "pr") or {}).get("number") != pull["number"]:
+        put(ctx, number=pull["number"], url=pull.get("url") or "")
+    return checks(ctx, pull)
