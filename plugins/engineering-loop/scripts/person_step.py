@@ -60,7 +60,9 @@ GRANT_SECONDS = 600
 
 def home():
     """Return the loop's home for grants: ENGINEERING_LOOP_HOME, else the account's own home folder from the password
-    database, never $HOME, which a command can set: a grant is read from where the command did not choose."""
+    database (where there is none, as on Windows, the user's home folder). Not $HOME where the database answers. The
+    variable is taken as this process has it: the gate refuses a command it reads as setting it, but a program that sets
+    it for itself chooses where its grant is read from (docs/gate-layers.md)."""
     if os.environ.get(loop_paths.ENV_HOME):
         return os.environ[loop_paths.ENV_HOME]
     try:
