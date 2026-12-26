@@ -18,6 +18,7 @@ import onboard_card_seen as seen  # noqa: E402
 TITLE = "Before I start: what happens and where things go"
 PULL, LOCAL = "I open one pull request. You decide whether to merge it.", "there is no pull request"
 INSIDE = "`.engineering-loop/` in this project, never in your commits"
+OPEN_MARK = r"__[A-Z][A-Z_]*__"  # a mark nobody filled in; a folder's made-up name may hold a bare "__"
 
 
 class Card(Placed):
@@ -40,6 +41,16 @@ class Card(Placed):
         return self.printed(out)
 
 
+class Marks(unittest.TestCase):
+    """What the tests below look for in a card."""
+
+    def test_a_mark_left_open_is_found_and_a_folders_name_is_none(self):
+        for text in ("on `__MAIN__` stays", "in __PLACE__, never", "__A_NAME__"):
+            self.assertRegex(text, OPEN_MARK)
+        for text in ("/tmp/tmpeexy__nz/slug", "/tmp/tmp__a__/x", "/tmp/tmp__AB_c/x"):
+            self.assertNotRegex(text, OPEN_MARK)
+
+
 class Light(Card):
     """The light path's card."""
 
@@ -59,7 +70,7 @@ class Light(Card):
         self.assertIn(f"`{self.home}`".replace("\\", "/"), text)
         self.assertRegex(text, r"\*\*Tests:\*\* `python3? -m unittest discover -s tests`, run once")
         self.assertNotIn("80", text.replace(self.home.replace("\\", "/"), ""))  # a made-up name may hold it
-        self.assertNotIn("__", text)
+        self.assertNotRegex(text, OPEN_MARK)
         self.assertLessEqual(len(text.split()), 250)
         self.assertEqual(out.count("?"), text.count("?"), "one question, the card's")
 
@@ -175,7 +186,7 @@ class Full(Card):
             self.assertIn(said, text)
         self.assertTrue(text.endswith("Shall I set this up and start?"))
         self.assertLessEqual(len(text.split()), 250)
-        self.assertNotIn("__", text)
+        self.assertNotRegex(text, OPEN_MARK)
 
     def test_without_a_remote(self):
         self.assertIn(LOCAL, "\n".join(self.full()))

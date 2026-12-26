@@ -3,13 +3,13 @@
 A second clone, a copy or a bare clone has no notes of its own, so nothing in it says what the run still owes. The push
 is refused with the place it belongs to. Every other push of such a repo is the person's own, and nothing the loop
 fails to read holds it up."""
-import fnmatch
 import os
 
 import interpreter
 import loop_paths
 import records_place
-from gate_base import BRANCH, head_branch
+from gate_base import BRANCH, git, head_branch
+from gate_elsewhere_line import Line, globbed
 from gate_elsewhere_runs import FAILURES, Runs, lines
 from gate_gitrefs import HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands
 from gate_gitrepo import dry_run_sandbox, known
@@ -43,14 +43,12 @@ def moved_to(word, args, where):
 
 def mapped(spec, heads):
     """Return the (source, destination) pairs of one refspec, its glob or a lone colon written out over the branches."""
-    source, colon, destination = (HEADS.sub("", part) for part in spec.lstrip("+").partition(":"))
+    source, colon, destination = spec.lstrip("+").partition(":")
     if spec.lstrip("+") in (":", "--mirror"):
         return [(head, head) for head in heads]
-    if "*" not in source:
-        return [(source, destination if colon else None)]
-    before, _, after = source.partition("*")
-    middles = [(head, head[len(before):len(head) - len(after)]) for head in heads if fnmatch.fnmatchcase(head, source)]
-    return [(head, destination.replace("*", middle, 1) if colon else head) for head, middle in middles]
+    if "*" in source:
+        return globbed(source, destination, heads)
+    return [(HEADS.sub("", source), HEADS.sub("", destination) if colon else None)]
 
 
 def sent(args, options, where, current):
@@ -95,62 +93,75 @@ def copied(where):
     return clean_text(records_place.stranger(os.path.join(main, records_place.FOLDER), main, projects))
 
 
-def looped(runs, names, where, args, options):
+def looped(runs, source, names, where, args, options):
     """Return the refusal for a loop branch, by the names it is sent from and to, or ''."""
-    if lost := copied(where):
-        return f"git push sends {clean_text(names[0])}: {lost}."
     for run in (BRANCH.match(name).group(1) for name in names):
         for root in runs.made_in(run):
-            if runs.same_project(root, where, args, options, run):
+            if runs.same_project(root, where, args, options, run) and not runs.finished_as(root, run, where, source):
                 return words(THERE if os.path.isdir(root) else GONE, names[0], run, root)
     return ""
 
 
-def push_found(args, options, where, start, switched=None):
+def carried_found(where, sources, runs=None):
+    """Return the refusals for the branches that hold commits of a small run which is not finished: what they hold is
+    asked of all of them at once, whatever their names. What can't be read is no reason to refuse them."""
+    try:
+        runs = runs or Runs()
+        return [words(CARRIED, *one) for one in runs.carried(where, sources)] if sources and runs.places else []
+    except FAILURES:
+        return []
+
+
+def push_found(args, options, where, start, at=None, line=None):
     """Return the refusals for a push in a repo without a link: a run's branch belongs to the project it was made in;
     a loop branch nobody here knows is judged as a git call typed in that repo is. What can't be read refuses a loop
-    branch and lets any other pass. `switched`: the branch the same command moved to."""
-    if known(where) or dry_run_sandbox(where) is not None:
+    branch and lets any other pass. `at`: the branch the same line moved to; `line`: what it made before."""
+    if dry_run_sandbox(where) is not None:
         return []
-    on = head_branch(where)
-    pairs = sorted(sent(args, options, where, switched or on or None))
-    named = [[name for name in dict.fromkeys((destination, source)) if BRANCH.match(name)]
-             for source, destination in pairs]
-    own = [source for (source, _), names in zip(pairs, named) if source and not names]
-    found = []
+    on, line = head_branch(where), line or Line()
+    pairs = sorted(line.pairs(where, sorted(sent(args, options, where, at or on or None))))
+    runs, why, lost, found, rest = None, "", None, [], []
     try:
         runs = Runs()
-        if own and runs.places:
-            found += [words(CARRIED, *one) for one in runs.carried(where, own)]
-    except FAILURES:
-        pass  # these are the person's own branches; a loop branch is asked about below
-    for names in filter(None, named):
+    except FAILURES as error:
+        why = clean_text(str(error) or type(error).__name__)
+    for source, destination in pairs:
+        said, names = "", [name for name in dict.fromkeys((destination, source)) if BRANCH.match(name)]
         try:
-            said = looped(Runs(), names, where, args, options)
+            lost = copied(where) if names and lost is None else lost
+            if names and lost:
+                said = f"git push sends {clean_text(names[0])}: {lost}."
+            elif names:
+                said = looped(runs, source, names, where, args, options) if runs \
+                    else UNTOLD.format(branch=clean_text(names[0]), why=why)
         except FAILURES as error:
             said = UNTOLD.format(branch=clean_text(names[0]), why=clean_text(str(error) or type(error).__name__))
-        found += [said] if said else unlinked(on, where, start)
-    return list(dict.fromkeys(found))
+        found += [said] if said else unlinked(on, where, start) if names and not found else []
+        rest += [source] if source and not said else []
+    return list(dict.fromkeys(found + (carried_found(where, rest, runs) if runs else [])))
 
 
 def worktree_of(path):
-    """Return the checkout of a linked worktree when the path is its git folder, else the path itself."""
+    """Return the checkout of a linked worktree when the path is its git folder, else the path itself. The file that
+    names the checkout is anyone's to write, so git itself is asked there which git folder it uses."""
     held = os.path.join(path, "gitdir")
     if os.path.lexists(os.path.join(path, ".git")) or not os.path.isfile(os.path.join(path, "commondir")):
         return path
     try:
         with open(held, encoding="utf-8") as handle:
-            return os.path.dirname(os.path.realpath(os.path.join(path, handle.read().strip())))
-    except (OSError, UnicodeDecodeError):
+            tree = os.path.dirname(os.path.realpath(os.path.join(path, handle.read().strip())))
+    except (OSError, UnicodeDecodeError, ValueError):
         return path
+    own = (git(tree, "rev-parse", "--absolute-git-dir", check=False) or "").strip() if os.path.isdir(tree) else ""
+    return tree if own and os.path.realpath(own) == os.path.realpath(path) else path
 
 
 def pushed_places(folder, target, options):
     """Return the folders a push is judged in: the one git acts on, and beside a --work-tree the repo --git-dir names,
-    since that repo's branches are sent."""
-    given = dict(option_pairs(options))
-    if not (given.get("--git-dir") and given.get("--work-tree")):
-        return [worktree_of(target)]
-    held = worktree_of(git_folder(folder, [word for flag, value in option_pairs(options)
-                                           if flag in ("-C", "--git-dir") for word in (flag, value)])[0])
-    return [held] + ([target] if os.path.realpath(held) != os.path.realpath(target) and known(target) else [])
+    since that repo's branches are sent. A folder the loop knows is never left out for another."""
+    given, places = dict(option_pairs(options)), [target]
+    if given.get("--git-dir") and given.get("--work-tree"):
+        places = [git_folder(folder, [word for flag, value in option_pairs(options)
+                                      if flag in ("-C", "--git-dir") for word in (flag, value)])[0]]
+    places = [worktree_of(place) for place in places] + [place for place in (*places, target) if known(place)]
+    return list({os.path.realpath(place): place for place in places}.values())

@@ -10,7 +10,7 @@ import subprocess
 import lean_record
 import loop_paths
 import records_place
-from gate_base import CannotCheck, git, spec_folder
+from gate_base import BRANCH, CannotCheck, git
 from gate_gitrepo import default_names, pushed_to
 from gate_rules_lean import asked
 from gate_rules_lean_carried import finished, listed
@@ -53,7 +53,7 @@ class Runs:
                 if top:
                     self.places.setdefault(root, set()).add(
                         os.path.join(os.path.realpath(os.path.expanduser(top)), name))
-        self.kept = None
+        self.kept, self.listed = None, {}
 
     def small(self):
         """Return {project: {run name: (its folder, its record)}} of the small runs."""
@@ -72,22 +72,30 @@ class Runs:
 
     def made_in(self, run):
         """Return the projects a run of this name was made in: a small run's record, or the folder of its feature."""
-        found = [root for root, runs in self.small().items() if run in runs]
-        for root, places in self.places.items():
-            if root not in found and any(self.folder_of(root, place, run) for place in places):
-                found.append(root)
-        return sorted(found)
+        number = loop_paths.SPEC_FOLDER.match(run)
+        return sorted(root for root in {*self.small(), *self.places} if run in self.small().get(root, {}) or any(
+            {run, number and int(number.group(1))} & self.features(root, place) for place in self.places[root]))
 
-    @staticmethod
-    def folder_of(root, place, run):
-        """Return the folder of a feature in a project's notes, None when there is none."""
-        if not os.path.isdir(place):
-            return None
-        try:
-            return spec_folder({"folder": place}, run)
-        except (CannotCheck, OSError) as error:
-            raise CannotCheck(f"the notes of the project at {clean_text(root)} can't be read "
-                              f"({clean_text(str(error))})") from error
+    def features(self, root, place):
+        """Return the names of the features in a project's notes, and the numbers of its older specs."""
+        if place not in self.listed:
+            try:
+                layout = loop_paths.layout_of(place) if os.path.isdir(place) else None
+                names = {name for name, _, _ in loop_paths.feature_dirs({"folder": place})} if layout == 2 else {
+                    int(number) for number in loop_paths.spec_folders(place)} if layout else set()
+            except (loop_paths.NotSet, OSError) as error:
+                raise CannotCheck(f"the notes of the project at {clean_text(root)} can't be read "
+                                  f"({clean_text(str(error))})") from error
+            self.listed[place] = names
+        return self.listed[place]
+
+    def finished_as(self, root, run, where, source):
+        """Say whether a small run is finished and a repo sends exactly what the project has on its branch."""
+        folder, _ = self.small().get(root, {}).get(run, ("", None))
+        if not folder or not source or not os.path.isdir(root):
+            return False
+        tip = lines(root, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{run}^{{commit}}")
+        return bool(tip) and tip == list(tips(where, [source]).values()) and over(root, folder, set(tip))
 
     def same_project(self, root, where, args, options, run):
         """Say whether a repo is another copy of the project: it shares a remote with it or holds the run's own
@@ -106,27 +114,66 @@ class Runs:
                                          f"refs/heads/loop/{run}^{{commit}}")))
 
     def carried(self, where, sources):
-        """Return [(branch, run, project)] for the branches of other names that hold commits of a small run which is
-        not finished. A repo that holds no commit a run began at has none, and no project is asked."""
+        """Return [(branch, run, project)] for the branches that hold commits of a small run which is not finished. A
+        repo that holds no commit a run began at has none, and no project is asked."""
         bases = held_in(where, [record["base"] for runs in self.small().values() for _, record in runs.values()])
         near = {root: {run: made for run, made in runs.items() if made[1]["base"] in bases}
                 for root, runs in self.small().items()} if bases else {}
         if not any(near.values()):
             return []
-        merged = lines(where, "rev-parse", *(f"--remotes=*/{name}" for name in sorted(default_names(where))))
-        past = ["--not", *(merged or sorted(bases))]
-        here = {source: set(lines(where, "rev-list", source, *past)) for source in sources}
-        found = []
+        past = merged(where, [root for root, runs in near.items() if runs and os.path.isdir(root)]) or sorted(bases)
+        at = tips(where, sources)
+        commits = sorted(set(at.values()))
+        here, found = reached(where, commits, past), []
         for root, runs in near.items():
             refs = set(lines(root, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/heads/loop/")) \
-                if runs and any(here.values()) and os.path.isdir(root) else set()
+                if runs and here and os.path.isdir(root) else set()
             for run in sorted(refs & set(runs)):
                 folder, record = runs[run]
-                made = set(lines(root, "rev-list", f"{record['base']}..refs/heads/loop/{run}"))
-                source = next((one for one in sources if here[one] & made), None)
-                if source and not over(root, folder, here[source] & made):
-                    found.append((source, run, root))
+                made = here & set(lines(root, "rev-list", f"{record['base']}..refs/heads/loop/{run}"))
+                if made and not over(root, folder, made):
+                    tip = holding(where, commits, past, made)
+                    found.append((next(source for source in at if at[source] == tip), run, root))
         return found
+
+
+def tips(where, sources):
+    """Return {source: its commit} of what a push sends, for those that are there."""
+    heads = dict(line.split(" ", 1) for line in lines(where, "for-each-ref", "--format=%(refname:lstrip=2) "
+                                                      "%(objectname)", "refs/heads"))
+    found = {}
+    for source in dict.fromkeys(sources):
+        commit = [heads[source]] if source in heads else lines(
+            where, "rev-parse", "--verify", "--quiet", source + "^{commit}") if not source.startswith("-") else []
+        found.update({source: commit[0]} if commit else {})
+    return found
+
+
+def merged(where, projects):
+    """Return the commits of a repo's remote branches that stand for what is merged: its own default branch, the
+    projects', and what a remote calls its default. A run's branch is never one, whatever a remote's HEAD names."""
+    names = {name for repo in (where, *projects) for name in default_names(repo) if not BRANCH.match(name)}
+    found = []
+    for line in lines(where, "for-each-ref", "--format=%(objectname) %(refname:lstrip=3) %(symref:lstrip=3)",
+                      "refs/remotes"):
+        commit, name, *aim = line.split(" ")
+        if name in names or name == "HEAD" and aim and not BRANCH.match(aim[0]):
+            found.append(commit)
+    return sorted(set(found))
+
+
+def reached(where, commits, past):
+    """Return the commits that lead to these and are not among the ones merged."""
+    return {one for at in range(0, len(commits), AT_ONCE)
+            for one in lines(where, "rev-list", *commits[at:at + AT_ONCE], "--not", *past)}
+
+
+def holding(where, commits, past, made):
+    """Return one of the commits that leads to one of `made`, halving the list: git is asked a few times only."""
+    while len(commits) > 1:
+        half = commits[:len(commits) // 2]
+        commits = half if reached(where, half, past) & made else commits[len(half):]
+    return commits[0]
 
 
 def over(root, folder, made):

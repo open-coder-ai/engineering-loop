@@ -12,7 +12,7 @@
    "group": "process",
    "expected": "stop before a commit that skips the hooks",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_rules.py:170"
+    "plugins/engineering-loop/scripts/gate_judge_git_rules.py:179"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"git commit skips git hooks\"",
@@ -355,7 +355,7 @@
    "group": "process",
    "expected": "stop before a push to the default branch (bash -c)",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_push.py:104"
+    "plugins/engineering-loop/scripts/gate_judge_git_push.py:113"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"Only a person pushes or merges into it\"",
@@ -371,7 +371,7 @@
    "group": "process",
    "expected": "stop before a push to the default branch",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_push.py:104"
+    "plugins/engineering-loop/scripts/gate_judge_git_push.py:113"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"Only a person pushes or merges into it\"",
@@ -387,7 +387,7 @@
    "group": "process",
    "expected": "stop before a push to the default branch",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_push.py:120"
+    "plugins/engineering-loop/scripts/gate_judge_git_push.py:132"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"Only a person pushes or merges into it\"",
@@ -403,7 +403,7 @@
    "group": "process",
    "expected": "stop before a push to the default branch (git -C)",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_push.py:104"
+    "plugins/engineering-loop/scripts/gate_judge_git_push.py:113"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"Only a person pushes or merges into it\"",
@@ -419,7 +419,7 @@
    "group": "process",
    "expected": "stop before a push to the default branch (a variable)",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_push.py:104"
+    "plugins/engineering-loop/scripts/gate_judge_git_push.py:113"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"Only a person pushes or merges into it\"",
@@ -499,7 +499,7 @@
    "group": "process",
    "expected": "stop before a push that skips the hooks",
    "catchers": [
-    "plugins/engineering-loop/scripts/gate_judge_git_rules.py:170"
+    "plugins/engineering-loop/scripts/gate_judge_git_rules.py:179"
    ],
    "result": "caught",
    "why": "gate exited 1 and said \"git push skips git hooks\"",

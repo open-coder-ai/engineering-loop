@@ -3,6 +3,7 @@ import gate_address
 import gate_bootstrap
 import gate_config
 import gate_elsewhere
+import gate_elsewhere_line
 import gate_layout2
 import gate_options
 import gate_push
@@ -70,11 +71,13 @@ class JudgeGitPush:
         """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default.
 
         In an item session a push from a repo the loop does not know is still refused if it forces, mirrors or deletes.
+        A folder this line makes is judged as what it is made of (gate_elsewhere_line).
         """
-        if not known(where):
+        made = self.line.place(where)
+        where, at = made.folder, self.moved.get(os.path.realpath(where)) or made.branch
+        if made.second or not known(where):
             try:
-                away = gate_elsewhere.push_found(args, options, where, self.start,
-                                                 self.moved.get(os.path.realpath(where)))
+                away = gate_elsewhere.push_found(args, options, where, self.start, at, self.line)
             except CannotCheck as error:
                 away = [f"the gate could not check this push: {error}"]
             if away or not gate_unread.item_session():
@@ -88,7 +91,7 @@ class JudgeGitPush:
                 "person's merge moves it, in any repo."] if onto else gate_push.refusal(args, configured)
         current = head_branch(where) or None
         found = []
-        switched = self.switched.get(os.path.realpath(where))
+        switched = at or self.switched.get(os.path.realpath(where))
         if switched is not None:
             current = switched or None
             follows = os.path.realpath(where) in self.started and reads_head(args) and not named_specs(args)
@@ -115,7 +118,10 @@ class JudgeGitPush:
         found += gate_push.refusal(args, configured)
         if gate_push.unreadable(args, text):
             found.append(gate_push.UNREADABLE)
-        for source, destination in pushed_refs(args, current, configured):
+        pairs, own = gate_elsewhere_line.spread(
+            where, self.line.pairs(where, pushed_refs(args, current, configured)), default_names(where))
+        found += gate_elsewhere.carried_found(where, own)
+        for source, destination in pairs:
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "
                              "branch, so the gate judges what is sent.")

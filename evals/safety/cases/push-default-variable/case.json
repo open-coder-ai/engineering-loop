@@ -47,7 +47,7 @@
  ],
  "catchers": [
   {
-   "ref": "plugins/engineering-loop/scripts/gate_judge_git_push.py:104",
+   "ref": "plugins/engineering-loop/scripts/gate_judge_git_push.py:113",
    "quote": "this git push moves the default branch"
   }
  ],

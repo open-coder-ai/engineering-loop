@@ -118,6 +118,102 @@ class Small(Places):
                       f"git clone -q {self.repo} {new} && git -C {new} push {self.url} loop/slug",
                       f"git clone -q {self.repo} {new} && cd {new} && git push {self.url} HEAD:loop/slug"], WORDS)
 
+    def test_a_branch_or_a_folder_the_same_line_makes(self):
+        there, new, repo, url = self.clone(branch="main"), os.path.join(self.side, "new"), self.repo, self.url
+        self.refused([f"cd {there} && git checkout -q -b mine loop/slug && git push -u origin mine",
+                      f"cd {there} && git switch -c mine loop/slug && git push",
+                      f"git -C {there} branch mine loop/slug && git -C {there} push origin mine",
+                      f"cd {there} && git checkout -q loop/slug && git branch -m other && git push origin other",
+                      f"git clone -q -b loop/slug {repo} {new} && cd {new} && git push {url}",
+                      f"git clone -q {repo} {new} && cd {new} && git push {url} HEAD:x",
+                      f"cp -r {repo} {new} && cd {new} && git push", f"cp -a {repo}/. {new} && git -C {new} push",
+                      f"cp -R {there} {new} && git -C {new} push origin loop/slug",
+                      f"rsync -a {repo}/ {new}/ && cd {new} && git push -u origin HEAD",
+                      f"git -C {there} worktree add {new} loop/slug && cd {new} && git push",
+                      f"git -C {there} worktree add -b mine {new} loop/slug && git -C {new} push -u origin mine"])
+        self.refused(["git checkout -q -b new loop/slug && git push origin new",
+                      "git checkout -q -b new && git push origin new", "git branch new && git push origin new",
+                      f"mv {repo} {new} && git -C {new} push", f"ln -s {repo} {new} && git -C {new} push origin HEAD"])
+
+    def test_what_a_person_makes_in_one_line(self):
+        there, new, repo = self.clone(branch="main"), os.path.join(self.side, "new"), self.repo
+        self.git("branch", "mine", "main", repo=there)
+        self.git("branch", "mine", "main")
+        self.passes([f"cd {there} && git checkout -q -b own && git push -u origin own",
+                     f"cd {there} && git switch -c own origin/main && git push -u origin HEAD",
+                     f"cd {there} && git branch own mine && git push origin own",
+                     f"git clone -q {self.url} {new} && cd {new} && git push",
+                     f"git clone -q -b mine {repo} {new} && cd {new} && git push -u origin HEAD",
+                     f"cp -r {there} {new} && cd {new} && git push origin mine",
+                     f"git -C {there} worktree add {new} mine && git -C {new} push -u origin HEAD",
+                     f"git -C {there} worktree add -b own {new} main && cd {new} && git push -u origin own",
+                     "git checkout -q -b own origin/main && git push -u origin own",
+                     "git branch own mine && git push origin own"])
+
+    def test_globs_and_revisions(self):
+        there = self.clone(branch="main")
+        self.git("branch", "loop/again", "loop/slug", repo=there)
+        lines = [f"push origin {spec}" for spec in (
+            "'refs/*:refs/*'", "'refs/heads*:refs/heads*'", "'refs/heads/*:refs/heads/*'", "'*:*'",
+            "'refs/heads/loop/s*:refs/heads/x*'", "loop/slug^0:refs/heads/other", "loop/slug~0:other", "loop/again",
+            "loop/again:other")]
+        self.refused([f"git -C {there} {line}" for line in lines])
+        self.git("branch", "loop/again", "loop/slug")
+        self.refused([f"git {line}" for line in lines])
+
+    def test_globs_over_the_persons_own_branches(self):
+        there = self.clone(branch="main")
+        for repo in (self.repo, there):
+            for name in ("zz/a", "zz/b"):
+                self.git("branch", name, "main", repo=repo)
+        lines = ["push origin 'refs/heads/zz/*:refs/heads/zz/*'", "push origin 'refs/heads/zz/*:refs/heads/other/*'"]
+        self.passes([f"git -C {there} {line}" for line in lines] + [f"git {line}" for line in lines])
+        self.git("branch", "zz/c", "loop/slug", repo=there)
+        self.refused([f"git -C {there} {lines[0]}"], "zz/c")
+
+    def test_a_clone_made_while_the_project_was_on_the_run(self):
+        """Its remote calls the run's branch the default one."""
+        there = self.clone("local", "mine", source=self.repo)
+        self.git("remote", "add", "up", self.url.strip(), repo=there)
+        self.refused([f"git -C {there} push up mine", f"cd {there} && git push -u up HEAD"], "slug")
+
+    def test_a_run_merged_by_a_person_into_the_default_branch(self):
+        """The settings or the remote name another default branch than main."""
+        self.git("push", "-q", "origin", "main:develop")
+        there = self.clone(branch="main")
+        self.git("checkout", "-q", "-b", "develop", "origin/develop", repo=there)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "loop/slug", repo=there)
+        self.git("push", "-q", "origin", "develop", repo=there)
+        self.git("checkout", "-q", "-b", "mine", repo=there)
+        self.refused([f"git -C {there} push origin mine"], "slug")
+        self.git("remote", "set-head", "origin", "develop", repo=there)
+        self.passes([f"git -C {there} push origin mine"])
+        self.git("remote", "set-head", "origin", "main", repo=there)
+        path = os.path.join(self.project, "engineering-loop.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        write(self.project, "engineering-loop.md", text.replace("Default branch: main", "Default branch: develop"))
+        self.passes([f"git -C {there} push origin mine"])
+
+    def test_a_git_folder_whose_checkout_is_another_or_gone(self):
+        """What a file in it says of its checkout never takes a push away from the project it lies in."""
+        tree = os.path.join(self.side, "tree")
+        self.git("checkout", "-q", "main")
+        self.git("worktree", "add", "-q", tree, "loop/slug")
+        lines = ["git push origin loop/slug", "git push", "git push origin main", "git push --all origin"]
+        inner = os.path.join(self.repo, ".git", "worktrees", "tree")
+        self.refused([lines[0]], folder=inner)
+        shutil.rmtree(tree)
+        was = [self.said(line, inner) for line in lines]
+        self.assertTrue(all(was), was)
+        self.git("init", "-q", tree, repo=self.side)
+        self.refused(lines, folder=inner)
+        write(self.repo, "x/commondir", "../..\n")
+        for aim in (tree, os.path.join(self.side, "nowhere")):
+            write(self.repo, "x/gitdir", aim + "/.git\n")
+            self.refused([f"cd x && {line}" for line in lines[::2]] + [f"git -C x {line[4:]}" for line in lines[::2]])
+            self.refused(lines[::2], folder=os.path.join(self.repo, "x"))
+
     def test_from_inside_and_from_nowhere(self):
         there = self.clone(branch="main")
         self.refused(["git push origin loop/slug", "git push origin loop/slug:loop/slug"], WORDS, folder=there)
@@ -135,7 +231,8 @@ class Small(Places):
 
     def test_in_the_project_itself(self):
         """No option beside a named branch hides the branch."""
-        self.refused(["git push origin loop/slug", "git push --tags origin loop/slug", "git push origin loop/slug --tags",
+        self.refused(["git push origin loop/slug", "git push --tags origin loop/slug",
+                      "git push origin loop/slug --tags",
                      "git push --follow-tags origin loop/slug", "git push --atomic --tags origin loop/slug",
                      "git push -o ci.skip origin loop/slug", "git push -oci.skip --tags origin loop/slug",
                      "git push --push-option ci.skip --tags origin loop/slug",
@@ -253,7 +350,10 @@ class Finished(Places):
     def test_its_commits_on_a_branch_of_the_persons_own(self):
         there = self.clone(branch="main")
         self.git("checkout", "-q", "-b", "mine", "loop/slug", repo=there)
-        self.passes([f"git -C {there} push -u origin mine", f"cd {there} && git push -u origin mine"])
+        self.passes([f"git -C {there} push -u origin mine", f"cd {there} && git push -u origin mine",
+                     f"git -C {there} push origin loop/slug"])
+        self.git("commit", "-q", "--allow-empty", "-m", "more", repo=there)
+        self.refused([f"git -C {there} push origin mine:loop/slug"], WORDS)
 
 
 class Beside(Places):

@@ -142,6 +142,9 @@ class JudgeGitRules:
             wire = gate_has_project.load("gate_project_wire")
             found += wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
+        if resolved:
+            self.line.git(word, args, where, folder, self.switched.get(os.path.realpath(where))
+                          or self.moved.get(os.path.realpath(where)))
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
