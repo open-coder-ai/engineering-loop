@@ -12,6 +12,7 @@ import lean_said
 import lean_setup
 import lean_told
 import loop_paths
+import suite_clone
 from loop_md import read_text, write_atomic
 
 STEPS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_steps")
@@ -101,7 +102,9 @@ def build(ctx, held, choice):
     lines = [] if lean_said.after_card(ctx.repo, ctx.feature) else [lean_told.kept(line) for line in lines]
     now = [choice["why"], CHANGE.replace("__PATH__", lean_told.settings(ctx))]  # the end says who built as it was seen
     lean_told.owe(ctx, lines, now)
-    lines += now
+    now_keys = suite_clone.said(lean_told.settings(ctx), suite_clone.kept(ctx.settings))  # names only
+    lines += now + now_keys
+    lean_told.owe(ctx, now_keys)
     card = "" if lean_said.in_terminal() else "DO: tell the person these lines; ask nothing:\n" + "".join(
         f"  - {one}\n" for one in lines)  # in a terminal the gate's hook shows them
     return step("build", again_line(ctx), count=len(held["points"]), card=card,

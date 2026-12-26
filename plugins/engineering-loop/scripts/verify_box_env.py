@@ -27,9 +27,11 @@ def credential_names(environ, policy):
     return found
 
 
-def scrub(environ, policy):
-    """Remove the credential-bearing names from environ (os.environ or a dict) in place; return how many."""
-    found = credential_names(environ, policy)
+def scrub(environ, policy, keep=()):
+    """Remove the credential-bearing names from environ (os.environ or a dict) in place, but those in `keep`; return
+    how many."""
+    wanted = {name.upper() for name in keep}
+    found = [name for name in credential_names(environ, policy) if name.upper() not in wanted]
     for name in found:
         del environ[name]
     return len(found)

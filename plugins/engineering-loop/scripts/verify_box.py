@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 
+import suite_clone
 from loop_md import console_replace
 from verify_box_env import checkout_refusal, scrub, status
 from verify_box_ns import (  # noqa: F401
@@ -192,6 +193,8 @@ def main(argv=None):
     parser.add_argument("--checkout", default=".", help="the folder the command may write in (default: here)")
     parser.add_argument("--allow-unix-sockets", action="store_true",
                         help="let the command create unix sockets (only from a preflight line a person approved)")
+    parser.add_argument("--keep", action="append", default=[], metavar="NAME",
+                        help="a key the settings file's `Tests keep` line names, left in the command's environment")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     words = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -213,7 +216,7 @@ def main(argv=None):
         print(f"error: cannot check: the verify box could not be set up: {error}", file=sys.stderr)
         return 2
     if lines and lines[0].startswith(f"{PREFIX}on ("):  # a missing box keeps today's behaviour: nothing is removed
-        removed = scrub(os.environ, policy)
+        removed = scrub(os.environ, policy, [name for name in args.keep if suite_clone.keepable(name)])
         if removed:
             lines[0] += f"; {status(removed)}"
     for line in lines:

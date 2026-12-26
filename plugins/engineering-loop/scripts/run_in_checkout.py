@@ -46,11 +46,17 @@ def allows(commands, words):
     return any(line == prefix or line.startswith(prefix + " ") for line in lines for prefix in commands)
 
 
-def clean_env(checkout):
+def keys_kept(checkout):
+    """Return the keys the settings file of the checkout's repository gives the tests."""
+    entry = verify_checkout.read_record().get(os.path.realpath(checkout))
+    return suite_clone.kept(run_in_scratch.settings_path(entry))
+
+
+def clean_env(checkout, keep=()):
     """Return the environment without PYTHONPATH, PYTHONHOME, NODE_PATH or any GIT_* variable of the session's, and
     with the credential drop and git config reset the driver's suites get (suite_clone.environment)."""
     own = {name: value for name, value in os.environ.items() if name not in DROPPED and not name.startswith("GIT_")}
-    return suite_clone.environment(own, checkout)
+    return suite_clone.environment(own, checkout, keep)
 
 
 def start_error(found, checkout):
@@ -113,7 +119,7 @@ def may_run(words, moved, checkout):
              f"run here, as they are or on the copy under {run_in_scratch.COPY}")
 
 
-def boxed(words, checkout, env, folder=None):
+def boxed(words, checkout, env, folder=None, keep=()):
     """Return the argument list that runs words in the verify box (verify_box.py replaces itself with the command, so
     the process and its group are the command's). Where the box is not available, print its one line and return words.
 
@@ -129,7 +135,8 @@ def boxed(words, checkout, env, folder=None):
     code = start_error(found, folder or checkout) if found else errno.ENOENT
     if code:
         stop(f"{program} could not start: {os.strerror(code)}")
-    return [sys.executable, verify_box.__file__, "--checkout", checkout, "--", *words]
+    flags = [word for name in keep for word in ("--keep", name)]
+    return [sys.executable, verify_box.__file__, "--checkout", checkout, *flags, "--", *words]
 
 
 def wait_for(process, command, seconds):
@@ -181,8 +188,9 @@ def run_group(words, checkout, seconds, streams, folder=None):
     """Start the command in its own group (streams: the Popen output arguments), wait for it, and sweep its group."""
     import project_trust
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    env = clean_env(checkout)
-    command, words = words, boxed(words, checkout, env, folder) if folder else boxed(words, checkout, env)
+    keep = keys_kept(checkout)
+    env = clean_env(checkout, keep)
+    command, words = words, boxed(words, checkout, env, folder, keep)
     adopted = words is not command and project_trust.adopt_orphans()
     try:
         process = subprocess.Popen(words, cwd=folder or checkout, env=env, stdin=subprocess.DEVNULL, **flags, **streams)

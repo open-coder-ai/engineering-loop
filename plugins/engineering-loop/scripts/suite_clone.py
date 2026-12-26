@@ -10,11 +10,14 @@ import subprocess
 
 import loop_git
 import loop_paths
+import verify_box_env
+import verify_box_scan
 
 NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # a folder under a file: it can never exist
 NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
+KEPT = "Tests keep"  # the settings line that names the keys the tests need
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
 # What chooses a repository, worktree, object store or config file: git's own `git rev-parse --local-env-vars` (2.43),
 # less GIT_CONFIG_COUNT (the operator's entries are kept), plus the discovery and config-file variables of git(1).
@@ -50,14 +53,57 @@ def git(folder, *args):
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
 
 
-def dropped(env=None):
-    """Return the names the commands never get: git and GitHub credentials, agents and tokens, by rule."""
+def keepable(name):
+    """Say whether the settings line may give a name to the tests: never git's, GitHub's or a token's by name."""
+    upper = name.upper()
+    return not (upper in NAMED or upper.startswith(PREFIXES) or upper.endswith(SUFFIXES))
+
+
+def kept(settings):
+    """Return the names on the settings file's `Tests keep` line."""
+    if not settings or not os.path.isfile(settings):
+        return ()
+    with open(settings, encoding="utf-8", errors="replace") as handle:
+        found = re.search(rf"(?m)^-[ \t]*{KEPT}:(.*)$", handle.read())
+    words = re.findall(r"[A-Za-z_][A-Za-z0-9_-]*", found.group(1).split("<!--")[0]) if found else []
+    return tuple(word for word in words if word.lower() != "none")
+
+
+def settings_of(repo):
+    """Return the settings file of a repository, or "" where the loop knows none."""
+    try:
+        return loop_paths.locate(repo)["settings"] if repo else ""
+    except (loop_paths.NotSet, OSError, ValueError):
+        return ""
+
+
+def keys(env):
+    """Return the names verify_box.json lists, the box's own list, that the settings line may give to the tests."""
+    return sorted(filter(keepable, verify_box_env.credential_names(env, verify_box_scan.load_policy())))
+
+
+def dropped(env=None, keep=()):
+    """Return the names the commands never get: git's and GitHub's credentials, agents and tokens by rule, and the
+    keys verify_box.json lists but for those in `keep`."""
     env = os.environ if env is None else env
-    return sorted(name for name in env if name.upper() in NAMED or name.upper().startswith(PREFIXES)
-                  or name.upper().endswith(SUFFIXES))
+    wanted = {name.upper() for name in keep}
+    return sorted([name for name in env if not keepable(name)]
+                  + [name for name in keys(env) if name.upper() not in wanted])
 
 
-def environment(env=None, tree=None):
+def said(settings, keep=(), env=None):
+    """Return the lines on the keys, names only: those the tests do not get, with the settings line that gives one, and
+    those the line gives."""
+    names = keys(os.environ if env is None else env)
+    wanted = {name.upper() for name in keep}
+    given = [name for name in names if name.upper() in wanted]
+    held = [name for name in names if name not in given]
+    lines = [f"The tests do not get these keys of your environment: {', '.join(held)}. If a test needs one, add "
+             f"`- {KEPT}: NAME` to {settings}."] if held else []
+    return lines + ([f"The tests get {', '.join(given)}, as the `{KEPT}` line of {settings} says."] if given else [])
+
+
+def environment(env=None, tree=None, keep=()):
     """Return the environment for the commands: env (default the driver's) less dropped() and LOCATIONS.
 
     No inherited variable chooses another repository, worktree or config file for git there. The operator's
@@ -66,7 +112,8 @@ def environment(env=None, tree=None):
     OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
     """
     env = dict(os.environ if env is None else env)
-    for name in set(dropped(env)) | {name for name in env if name.upper() == "OLDPWD" or name.upper() in LOCATIONS}:
+    located = {name for name in env if name.upper() == "OLDPWD" or name.upper() in LOCATIONS}
+    for name in set(dropped(env, keep)) | located:
         env.pop(name)
     if tree is not None:
         env["PWD"] = os.path.abspath(tree)
