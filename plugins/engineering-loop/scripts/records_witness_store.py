@@ -1,5 +1,6 @@
 """The copy of one project's records in the loop's home: a bare git repository, one commit for each step that changed
 something. Its folder is `witness/<the records' id>/`, its git folder `.git` in there."""
+import atexit
 import contextlib
 import hashlib
 import os
@@ -20,6 +21,9 @@ WAIT, PAUSE = 5, 0.02  # seconds for another step's turn, and between two tries
 LIMIT = 120  # seconds one git call may take
 LOST = ("the loop's home keeps a copy of this project's notes, and {what}. Nothing was changed. A person puts "
         "{path} back from a backup, or runs the step again if the system was only busy{said}")
+
+
+GIVEN = {}  # {the file of waiting words: those this process was given to say}, taken out of it when it ends
 
 
 class Unvouched(NotSet):
@@ -82,7 +86,8 @@ class Store:
             os.close(descriptor)
 
     def told(self, words, later):
-        """Return the words to say now, with those that waited; with `later` they are left for the next look."""
+        """Return the words to say now, with those that waited; with `later` they are left for the next look. Those that
+        waited are taken out when this process ends: one that is cut off has not said them."""
         path = os.path.join(self.folder, "unsaid")
         if later:
             if words:
@@ -91,11 +96,25 @@ class Store:
             return words
         try:
             with open(path, encoding="utf-8") as handle:
-                waited = handle.read().splitlines()
-            os.remove(path)
+                text = handle.read()
         except FileNotFoundError:
             return words
+        waited = text.removeprefix(GIVEN.get(path, "")).splitlines()
+        if path not in GIVEN:
+            atexit.register(self.heard, path)
+        GIVEN[path] = text
         return "\n".join([*waited, *([words] if words else [])])
+
+    def heard(self, path):
+        """Take the words this process has said out of those that wait; others that came meanwhile stay."""
+        if not os.path.exists(path):
+            return
+        with contextlib.suppress(OSError, NotSet), self.turn():
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            if text.startswith(GIVEN[path]):
+                rest = text[len(GIVEN[path]):]
+                loop_paths.write_atomic(path, rest) if rest else os.remove(path)
 
     def there(self):
         """Say whether a copy was made."""

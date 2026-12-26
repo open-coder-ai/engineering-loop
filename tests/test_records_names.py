@@ -1,15 +1,16 @@
 """The names and paths the records are found by: links, folders that can't be listed, letter case, forms of a letter, a
 path through a link and a worktree's own folder; and what a look says when its note of the copy is wrong."""
 import os
+import subprocess
 import sys
 import unicodedata
 import unittest
 from unittest import mock
 
-from helpers import SYMLINKS, write
+from helpers import SCRIPTS, SYMLINKS, write
 from test_records_history import Own
 from test_records_steps import Steps
-from test_records_witness import LOCK, SPEC, TOP
+from test_records_witness import LOCK, SPEC, TOP, witness
 
 import records_witness_files as files
 import records_witness_store as stores
@@ -182,6 +183,32 @@ class Noted(Own):
         self.assertEqual(OTHER, self.text(LOCK))
         os.remove(note)
         self.back("tests-lock.json (changed)")
+
+
+class Unsaid(Own):
+    """Words that wait for somebody who hears them."""
+
+    def look(self, end):
+        """Look in a process of its own, which then ends as `end` says; return what it printed."""
+        code = ("import os, sys\nsys.path.insert(0, sys.argv[1])\nimport records_witness as w\n"
+                "said = w.held(sys.argv[2], sys.argv[3])\n" + end)
+        return subprocess.run([sys.executable, "-c", code, SCRIPTS, self.home, self.specs], capture_output=True,
+                              text=True, check=False).stdout
+
+    def test_words_are_kept_until_the_process_that_says_them_has_ended(self):
+        write(self.project, LOCK, OTHER)
+        witness.held(self.home, self.specs, later=True)
+        self.assertEqual("", self.look("os._exit(1)\n"))  # it was stopped before it could print them
+        self.assertIn("tests-lock.json (changed)", self.look("print(said)\n"))
+        self.assertEqual("\n", self.look("print(said)\n"))
+
+    def test_words_that_came_while_others_were_said_wait_on(self):
+        write(self.project, LOCK, OTHER)
+        witness.held(self.home, self.specs, later=True)
+        said = self.look("print(said)\nfolder = w.place_of(sys.argv[2], sys.argv[3]).store.folder\n"
+                         "file = os.path.join(folder, 'unsaid')\nopen(file, 'a', encoding='utf-8').write('more\\n')\n")
+        self.assertIn("tests-lock.json (changed)", said)
+        self.assertEqual("more\n", self.look("print(said)\n"))
 
 
 del Own, Steps
