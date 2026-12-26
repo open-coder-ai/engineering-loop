@@ -42,7 +42,8 @@ WHAT = {
     "accept-row": "accept one open blocking row of the reader, {target}, so the pull request is no longer refused "
                   "for it at that tree (changed code voids it); read the row and the reason first",
     "accept-notes": "take the loop's notes of {target} as they are now as its own copy: read each approval and tests "
-                    "lock first, as later steps believe them; the old copy is kept aside",
+                    "lock first; an approval the home cannot confirm is taken out and asked again; the old copy is "
+                    "kept aside",
     "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
               "it is, and the next finish needs a full suite run on the new head",
 }

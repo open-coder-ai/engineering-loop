@@ -84,12 +84,42 @@ class Accept(Steps):
         write(self.repo, "tests/test_one.py", "import unittest  # weaker\n")
         self.assertEqual(self.verify()[0], 1)
 
-    def test_an_approval_has_a_line_of_its_own(self):
-        write(self.top, "approval.json", json.dumps({"by": "Dev", "at": "2026-01-02T03:04:05Z", "files": {"a": "1"}}))
+    def approval(self, folder, who):
+        record = {"by": who, "at": "2026-01-02T03:04:05Z", "files": {"spec.md": "ab" * 32}}
+        write(folder, "approval.json", json.dumps(record))
+        return os.path.join(folder, "approval.json")
+
+    def test_an_approval_nothing_in_the_home_confirms_is_shown_and_asked_again(self):
+        path = self.approval(self.top, "Dev")
         self.lose()
+        self.assertIn("approval.json: NOT confirmed", self.allowed())
+        code, out = self.as_agent()
+        self.assertEqual(code, 0, out)
+        self.assertIn("approval.json: NOT confirmed by the loop's home; by Dev, 2026-01-02T03:04:05Z, for "
+                      "spec.md abababab", out)
+        self.assertIn("approve again", out)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_an_approval_the_older_copy_holds_stays_and_the_other_comes_first(self):
+        def approve(folder, who):
+            path = os.path.join(folder, "approval.json")
+            record = {"by": who, "at": "2026-01-02T03:04:05Z", "files": {"spec.md": "cd" * 32}}
+            records_witness.write(self.home, path, json.dumps(record), "approve")
+            return path
+
+        held = approve(self.top, "Held")
+        kept = os.path.join(self.home, "backup")
+        shutil.copytree(self.copies, kept)
+        later = approve(os.path.dirname(self.top), "Later")
+        rmtree(self.copies)
+        os.rename(kept, self.copies)
         code, out = self.take()
         self.assertEqual(code, 0, out)
-        self.assertIn("approval.json: by Dev, 2026-01-02T03:04:05Z, 1 file", out)
+        self.assertLess(out.index("by Later"), out.index("by Held"), out)
+        self.assertIn("top/approval.json: confirmed by the loop's home; by Held", out)
+        self.assertTrue(os.path.exists(held))
+        self.assertFalse(os.path.exists(later))
 
     def test_a_good_copy_is_not_replaced(self):
         true = self.held()

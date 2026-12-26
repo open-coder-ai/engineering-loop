@@ -18,12 +18,14 @@ import records_witness as witness
 import records_witness_files as notes
 from collect_run_summary_log import parse_event
 from loop_md import clean_text, console_replace
-from records_witness_store import HINT, RECORDS, Unvouched
+from records_witness_store import HINT, RECORDS, Unvouched, blob_id
 
 NONE = ("accept-notes: nothing to take in {top}: the loop's home has a good copy of these notes, or there is nothing "
         "in them to vouch for. What was changed by hand is put back at the next step")
 NOT_HERE = "accept-notes: {repo} has no notes of the loop's inside it, so there is nothing to take"
 KEPT = " The old copy is kept in {folder}."
+ASKED = (" {count} approval(s) the home could not confirm were taken out and are kept in {folder}: read the text and "
+         "approve again with check_backlog.py approve.")
 
 
 class Fresh(witness.Turn):
@@ -60,39 +62,61 @@ def split(data):
     return good, bad
 
 
+def confirmed(place, disk):
+    """Return the approvals that are, byte for byte, the ones the home's copy holds: its only seal of an approval."""
+    try:
+        store = place.store
+        held = store.listed() if store.there() and RECORDS in store.refs() else {}
+    except Unvouched:
+        return set()
+    return {name for name, data in disk.items() if data is not None and held.get(name) == blob_id(data)}
+
+
+def approval_of(data):
+    """Return who approved, when and for which text, as an approval.json says it."""
+    record = json.loads(data.decode("utf-8"))
+    who = record.get("by") or record.get("approved_by") or "nobody named"
+    texts = ", ".join(f"{file} {digest[:8]}" for file, digest in sorted(record["files"].items()))
+    return f"by {who}, {record.get('at') or record.get('approved_at') or 'no date'}, for {texts or 'no file'}"
+
+
 def said_of(base, data):
     """Return what the step says of one approval, tests lock or run log, '' for a log with nothing to say."""
     if base == notes.LOG:
         count = len(split(data)[1])
         return f"{count} line(s) that are no event, dropped and kept aside" if count else ""
     try:
-        record = json.loads(data.decode("utf-8"))
         if base == "approval.json":
-            files = len(record["files"])
-            who = record.get("by") or record.get("approved_by") or "nobody named"
-            return f"by {who}, {record.get('at') or record.get('approved_at') or 'no date'}, {files} file(s)"
+            return approval_of(data)
+        record = json.loads(data.decode("utf-8"))
         tasks = {task: ", ".join(sorted(one["files"])) for task, one in record["tasks"].items()}
         return "tasks " + ("; ".join(f"{task} ({files})" for task, files in sorted(tasks.items())) or "none")
     except (ValueError, KeyError, TypeError, AttributeError):
         return "not readable as written by the loop"
 
 
-def listing(top):
-    """Return a line for each approval, tests lock and damaged run log in the notes."""
-    lines = []
-    for name, data in sorted(notes.on_disk(top).items()):
+def listing(place):
+    """Return a line for each approval, tests lock and damaged run log, the unconfirmed approvals first."""
+    disk, lines = notes.on_disk(place.top), []
+    sealed = confirmed(place, disk)
+    for name, data in disk.items():
         base = name.split("/")[-1]
         if base not in ("approval.json", "tests-lock.json", notes.LOG):
             continue
-        if said := said_of(base, data) if data is not None else "not a plain file, not taken":
-            lines.append(clean_text(f"{name}: {said}")[:400])
-    return lines
+        said = said_of(base, data) if data is not None else "not a plain file, not taken"
+        first = 2
+        if base == "approval.json":
+            first = 1 if name in sealed else 0
+            said = ("confirmed by the loop's home; " if first else "NOT confirmed by the loop's home; ") + said
+        if said:
+            lines.append((first, clean_text(f"{name}: {said}")[:400]))
+    return [line for _, line in sorted(lines)]
 
 
 def shown(repo):
     """Return the lines the permission prompt adds for a project named by its full path."""
     place = place_for(repo) if os.path.isabs(os.path.expanduser(repo)) else None
-    return listing(place.top) if place else []
+    return listing(place) if place else []
 
 
 def trouble(place):
@@ -116,15 +140,22 @@ def bad_logs(place):
 
 
 def take(place):
-    """Keep the old copy aside and make a new one of what is there; return the folder it is kept in, or ''."""
-    old = ""
+    """Keep the old copy aside and make a new one of what is there, without the approvals the old one does not confirm,
+    which are asked again. Return (the folder the old copy is kept in or '', the approvals taken out, their folder)."""
+    sealed, old, aside = confirmed(place, notes.on_disk(place.top)), "", ""
     if place.store.there():
         old = f"{place.store.path}-before-{time.strftime('%Y-%m-%d-%H%M%S')}-{os.getpid()}"
         os.rename(place.store.path, old)
     turn = Fresh(place, "accept-notes")
+    asked = sorted(name for name in turn.disk if name.split("/")[-1] == "approval.json" and name not in sealed)
+    for name in asked:
+        if (data := turn.disk.pop(name)) is not None:
+            aside = aside or turn.store.new_found()
+            notes.put_file(aside, name, data)
+            notes.put_file(place.top, name, None)
     turn.taken()
     turn.noted()
-    return old
+    return old, asked, aside
 
 
 def mend(name):
@@ -160,15 +191,16 @@ def accept(repo, argv):
         if refused:
             print(person_step.refusal("accept-notes", signal, refused))
             return 1
-    for line in listing(place.top):
+    for line in listing(place):
         print(line)
-    old = ""
+    old, asked, aside = "", [], ""
     if why:
         with place.store.turn():
-            old = take(place)
+            old, asked, aside = take(place)
     for name in bad_logs(place):
         witness.looked(loop_paths.home(), os.path.join(place.top, name), "accept-notes", mend(name))
-    print(f"accept-notes: the notes in {place.top} are now the loop's copy. Run the step you were on again."
+    again = ASKED.format(count=len(asked), folder=aside) if asked else " Run the step you were on again."
+    print(f"accept-notes: the notes in {place.top} are now the loop's copy." + again
           + (KEPT.format(folder=old) if old else ""))
     return 0
 
