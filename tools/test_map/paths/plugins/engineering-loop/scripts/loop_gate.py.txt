@@ -97,6 +97,7 @@ test_gate_windows_forms
 test_gate_wrappers
 test_git_hook_py_launcher
 test_git_routing
+test_going_out
 test_guard_checks_more
 test_hook_failure_modes
 test_hook_seen_count

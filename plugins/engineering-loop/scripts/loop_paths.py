@@ -28,9 +28,10 @@ import interpreter
 import records_place
 import records_setup
 from loop_md import console_replace, stop, write_atomic
-from loop_paths_files import (NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind,
-                              regular_bytes, must_be_folder, plain_path, git_dirs, anchor_of, account_files_regular,
-                              check_git_file_types, Moved, answered)
+from loop_paths_files import (
+    NotSet, NoSpecs, Unreadable, OUTSIDE, SPECIAL, READ_FLAGS, READ_LIMIT, _kind, regular_bytes, must_be_folder,
+    plain_path, git_dirs, anchor_of, account_files_regular, check_git_file_types, Moved, answered,
+)
 from loop_paths_notice import (REPORTED, CREDENTIAL_ROUTE, NOTICE_HOURS, NOT_PASSED, going_out, going_out_at,
                                notice_stamp, printed_lately, report_dropped, need_dir_fd)
 from loop_paths_layout import (
@@ -46,9 +47,10 @@ from loop_paths_gitargs import (
     MOVERS, writes_index, is_read_form, scan_index, outside_a_repo, kept_by_bytes,
 )
 import loop_paths_remotes as remotes
-from loop_paths_snapfiles import (GITLINK_WORDS, CONFIG_FILE_WORDS, unsupported, holds_gitlink, IN_PROGRESS, LOOSE,
-                                  PACKED, SNAP_FILES, SHARED, SHARED_LIMIT, in_git_folder, shared_names, PART, ref_ok,
-                                  HEAD_TEXT, OPEN_DIR, open_below, write_below)
+from loop_paths_snapfiles import (
+    GITLINK_WORDS, CONFIG_FILE_WORDS, unsupported, holds_gitlink, IN_PROGRESS, LOOSE, PACKED, SNAP_FILES, SHARED,
+    SHARED_LIMIT, in_git_folder, shared_names, PART, ref_ok, HEAD_TEXT, OPEN_DIR, open_below, write_below,
+)
 import loop_paths_restore as restore
 import loop_paths_keep as keep
 from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
@@ -1686,8 +1688,6 @@ def save_folder(args):
 def check_folder(args):
     """Verify the folder's snapshot store against the anchor the person kept; a missing or wrong anchor refuses."""
     state = folder_state(args.folder)[1]
-    if top := production_root(args.folder):  # it was made a git repository since: git mode, as for every other command
-        raise CannotCheck(f"folder mode is not set for {top}: it is a git repository now")
     if not args.anchor:
         raise CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; "
                           "without it a rewritten snapshot log cannot be told from the real one")

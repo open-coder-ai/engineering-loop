@@ -1,4 +1,5 @@
 test_figure
+test_going_out
 test_loop_features_p3c
 test_loop_migrate
 test_loop_migrate_a2

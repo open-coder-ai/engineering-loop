@@ -30,8 +30,8 @@ GOING_OUT = {
                "what has begun finish with this version, then run `{migrate}`: it shows what would move, and moves it "
                "only with --apply."),
     "folder": ("For the person: this project is used without git (folder mode), which the next version of the "
-               "Engineering loop no longer does. What to do: let what has begun finish with this version, then run "
-               "`git init` in the folder, commit its files and set the loop up again."),
+               "Engineering loop no longer does. What to do: let what has begun finish with this version; after the "
+               "update run `git init` in the folder, commit its files and set the loop up again."),
     "strict": ("For the person: this project's sessions run in strict mode (`Permissions: strict` in preflight.md), "
                "which the next version of the Engineering loop no longer has. What to do: let what has begun finish "
                "with this version; where nothing has begun, write `Permissions: auto` there and approve it again."),
@@ -76,17 +76,19 @@ def report_dropped(top, dropped, remote):
 
 def going_out(paths, preflight=None, out=None):
     """Say in one line, once a session, each way this project uses that the next version takes out. `preflight` is the
-    text of preflight.md, where one is run. An item session is told nothing: no person reads it."""
+    text of preflight.md, where one is run. An item session is told nothing (no person reads it), and neither is a dry
+    run: its sandbox is not the person's project."""
     ways = ["folder"] if paths.get("folder_mode") else ["layout"] if paths.get("layout") == 1 else []
     if preflight:
         from project_run_text import field  # here: it imports loop_paths, which imports this module
         ways += ["strict"] if (field(preflight, "Permissions") or "").strip("[]` ").lower() == "strict" else []
     if not ways:
         return
-    import gate_unread  # here: a project that uses none of them does not need it
-    if gate_unread.item_session():
-        return
+    import dry_run_agent  # here, both: a project that uses none of them does not need them
+    import gate_unread
     session, top = os.environ.get(SESSION, ""), os.path.realpath(paths["production"])
+    if gate_unread.item_session() or os.path.exists(os.path.join(os.path.dirname(top), dry_run_agent.MARKER)):
+        return
     for way in ways:
         if not printed_lately("going out", way, top, session, hours=float("inf") if session else NOTICE_HOURS):
             migrate = interpreter.script_command(script("loop_migrate.py"), "--repo", interpreter.path_word(top))

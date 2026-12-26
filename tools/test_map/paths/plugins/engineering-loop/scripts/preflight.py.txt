@@ -26,6 +26,7 @@ test_gate_git_calls
 test_gate_plugin_subcommand
 test_gate_unread_item
 test_git_routing
+test_going_out
 test_guard_packs_choice
 test_headless_rules
 test_import_spec_publish

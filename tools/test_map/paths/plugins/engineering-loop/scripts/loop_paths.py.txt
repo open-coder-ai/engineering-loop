@@ -58,6 +58,7 @@ test_gh_helper
 test_git_kept
 test_git_routing
 test_git_routing_main
+test_going_out
 test_guard_safety
 test_headless_rules
 test_hook_seen_count

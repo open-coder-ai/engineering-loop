@@ -1044,6 +1044,7 @@ def load_preflight(ctx):
         raise Stopped("preflight.md does not match approval.json", "a person to check the project folder")
     text = raw.decode("utf-8", errors="replace")
     ctx["cfg"], ctx["commands"] = read_preflight(text), allowed_commands(text)
+    loop_paths.going_out(ctx, text)
     if layout2(ctx) and ctx["cfg"]["branch"] != f"project/{ctx['split']}":
         raise Refused(f"preflight.md names the project branch {ctx['cfg']['branch']}, and the split {ctx['split']} "
                       f"delivers to project/{ctx['split']}: no other split's branch is ever shared")
@@ -2226,7 +2227,6 @@ def prepare(args):
         if not backlog:
             raise Refused("backlog.md has no items")
     ctx["backlog"] = backlog
-    loop_paths.going_out(ctx, read(os.path.join(ctx["project_dir"], "preflight.md")))
     return ctx, backlog
 
 
