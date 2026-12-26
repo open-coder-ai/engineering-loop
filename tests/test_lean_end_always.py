@@ -90,7 +90,7 @@ class Git(Ends):
         bare = self.git("remote", "get-url", "origin").strip()
         hook = os.path.join(bare, "hooks", "pre-receive")
         write(bare, "hooks/pre-receive", "#!/bin/sh\nexit 1\n")
-        os.chmod(hook, 0o755)
+        os.chmod(hook, 0o700)  # only this user runs it
         self.assertIn("--refused", out)
         self.shell(commands(out)[0], code=1)
         out = self.step(next_line(out) + " --refused")
