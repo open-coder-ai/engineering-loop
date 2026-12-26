@@ -10,7 +10,7 @@ You type one idea, answer its questions at the start (one setup message, then th
 
 Add the plugin in Claude Code with two lines, then check that the machine is ready.
 
-<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. One command makes both repos. Ready. Start with one idea."></picture>
+<picture><source media="(max-width: 600px)" srcset="videos/install-narrow.svg"><img src="videos/install.svg" width="100%" alt="Install and set up. Install: two lines. Check this machine. A project: one command, both repos. Ready. Start with one idea."></picture>
 
 [Download this video (mp4)](videos/install.mp4?raw=true)
 
