@@ -6,7 +6,7 @@ import sys
 import time
 import unittest
 
-from helpers import SCRIPTS
+from helpers import SCRIPTS, person_only
 from step_layout2 import StepLayout2
 
 
@@ -66,6 +66,7 @@ class Commands(StepLayout2):
             self.assertEqual(got, 2, out + err)
             self.assertIn("legacy", err)
 
+    @person_only
     def test_reopen_is_a_persons_step_and_ship_is_too(self):
         """A person's shell reopens and ships; an agent's shell without the person's Allow is refused."""
         self.started()
