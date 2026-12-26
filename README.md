@@ -27,7 +27,7 @@ To update, in a terminal, then restart Claude Code:
     claude plugin marketplace update engineering-loop
     claude plugin update engineering-loop@engineering-loop
 
-To remove, in a terminal:
+**Remove.** First take the git hooks away, in your project: `python3 <plugin-folder>/scripts/loop_gate.py git-hooks remove` (the plugin's folder is under `~/.claude/plugins/cache/`; it takes the loop's unchanged hooks only). Then uninstall the plugin, in a terminal. What stays, to delete by hand if you want:<br>1. The notes: the `.engineering-loop/` folder in your project, and a `<project>-specs` folder beside it if there is one.<br>2. The line `/.engineering-loop/` in `.git/info/exclude`: delete it only after the notes folder.<br>3. The loop's own folder `~/.engineering-loop/`, which holds the saved links of all your projects.<br>4. A git hook you changed or wrote, in `.git/hooks/`; your commits, branches and pull requests stay too.<br>Plugin gone already? Delete the files among `pre-commit`, `commit-msg`, `pre-merge-commit` and `pre-push` in `.git/hooks/` that say `engineering-loop`; until then they refuse on a `loop/` branch.
 
     claude plugin uninstall engineering-loop@engineering-loop
 

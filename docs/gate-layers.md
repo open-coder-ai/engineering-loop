@@ -236,7 +236,7 @@ Not seen: code in a script file, a web link a person follows.
   gate, which only `onboard.py doctor` names; files are read by line, not by a YAML parser. Claude Code only: what
   other agents load from a repository is not read.
 - **A person's step taken without the person.** `check_backlog.py approve`, `lean_record.py accept-row`, `lean_commands.py accept-commands`, `loop_features.py ship`,
-  `project_step.py reopen`, `loop_gate.py accept-config`,
+  `project_step.py reopen`, `loop_gate.py accept-config`, `loop_gate.py git-hooks remove`,
   `close_review.py accept-finding`, `preflight_accept.py accept-check`, `preflight_accept.py accept-settings`, `dry_run.py clean --failed-too`, `onboard.py doctor --fix`, `folder_backend.py snapshot`, `specs_remote.py add` (the specs repo's first remote, at the address the prompt names; a remote added any other way there stays refused), and `project_run.py` `accept`, `amend` (also `amend --cancel`), `unpark`, `clear-session`, `resume --lift-stop`
   and `resume --approval HASH` (`person_step.STEPS`),
   run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
@@ -1274,8 +1274,8 @@ publish behind `npm run` or `make`.
   `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so;
   on a loop or project branch it then refuses the commit, and off one it lets the commit through. The hook names the
   gate script by an absolute path, and a plugin update or move that changes that path makes it missing: the hook then
-  says to run `git-hooks install` again, refuses on a `loop/*` or `project/*` branch (hook version 4) and lets other
-  branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
+  says to run `git-hooks install` again and how to delete the loop's hooks (hook version 6), refuses on a `loop/*` or
+  `project/*` branch (since version 4) and lets other branches through; a reinstall from the plugin's current folder writes the new path. A hook written before version 4
   fails open there until it is installed again (`git-hooks status` says so). `--no-verify`, deleting them and setting another hooks
   path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.

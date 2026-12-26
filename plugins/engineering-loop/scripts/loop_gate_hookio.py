@@ -130,6 +130,9 @@ def person_step_answer(payload, command, repo):
                                                                 script))
     if words[0] == "accept-config":  # the prompt names each setting it records, read now
         reason += " What it records: " + " ".join(gate_confread.pending(folder)) + " (a person's check of git config)."
+    if words[0] == "git-hooks":  # the prompt names each hook that goes and stays
+        import gate_hooks_remove  # here: only this prompt needs it
+        reason += " " + gate_hooks_remove.said(folder, words)
     ask(reason)
     return ""
 
