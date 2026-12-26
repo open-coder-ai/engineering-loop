@@ -197,25 +197,10 @@ def ship(ctx):
     try:
         said, next_line = lean_ship.ship(ctx)
     except lean_ship.CannotShip as error:
-        why = str(error).removeprefix("Could not check: ").rstrip(".")  # the step says both once
-        code, said = show.step("cannot-ship", show.again_line(ctx), 2, why=why)
-        return code, checked_first(ctx) + said
+        return lean_ship.lean_end_where.cannot_ship(ctx, str(error))
     said = said if next_line else show.told(ctx, said)  # the run is over
     over = "nothing: the run is over; say the words above to the person, and claim nothing else of the work."
     return 0, f"{said}\nNEXT: {next_line or over}"
-
-
-def checked_first(ctx):
-    """Return the checked result to stand before "could not check", or '' when there is none."""
-    import lean_end
-    import lean_record
-    facts = lean_record.get(ctx.spec, "facts")
-    if not facts:
-        return ""
-    choice = lean_end.seen(ctx.spec, lean_record.get(ctx.spec, "choice"))
-    block = lean_end.block(facts, choice, lean_record.get(ctx.spec, "reader"))
-    lines = "\n".join(block.splitlines()[1:-1]).replace("**", "")
-    return f"DO: tell the person this first, whole:\n{lines}\n\n"
 
 
 def end(ctx):

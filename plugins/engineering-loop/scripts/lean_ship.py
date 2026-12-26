@@ -13,6 +13,7 @@ import gate_pr_text
 import interpreter
 import lean_end
 import lean_end_git as ask
+import lean_end_where
 import lean_kept
 import lean_limits
 import lean_moved
@@ -198,11 +199,7 @@ def ship(ctx):
 def without_gh(ctx, error):
     """End with the checked result when gh is not there or does not answer: the pull request is one line of it."""
     put(ctx, gh=str(error))
-    path = os.path.join(ctx.run, "pr-body.md")  # the text for whoever opens the pull request by hand
-    block = lean_end.block(lean_end.held(ctx, "facts"), lean_end.seen(ctx.spec, lean_end.held(ctx, "choice")),
-                           lean_end.held(ctx, "reader"))
-    if not os.path.isfile(path) or block not in read_text(path):
-        write_atomic(path, lean_end.body(ctx))
+    lean_end_where.keep_body(ctx)
     return done(ctx, "not-run")
 
 

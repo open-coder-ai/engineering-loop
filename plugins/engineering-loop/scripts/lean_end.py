@@ -1,19 +1,17 @@
 """The end of a lean run, written from its facts: the end block, the pull request's text and the last words."""
-import os
 import re
-import shlex
 
-import interpreter
 
 import lean_end_claims
 import lean_end_shown
 import lean_end_title
+import lean_end_where
 import lean_kinds as kinds
 import lean_limits
 import lean_told
 from lean_end_read import own_paths, points_file
 from lean_end_who import builder_lines, commits, joined, notes_file, reader_lines, seen
-from lean_end_facts import (HERE, changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines,
+from lean_end_facts import (changed_tests, cut, fill, guard_first, guard_lines, ids, kind_lines, lacks_lines,
                             lint_red, lint_unrun, listed, new_red, no_pull_request, old_state, package_lines, passed,
                             safe, sentence, slow_line, timed_out, words)
 
@@ -207,61 +205,11 @@ def body(ctx):
     return "\n".join(out) + "\n"
 
 
-def stands(ctx, facts):
-    """Return, after the branch's name, what git says of it: not all committed, pushed, not pushed, not known."""
-    import lean_end_git
-    words = fill("uncommitted") if lean_end_git.uncommitted(ctx, facts) else ""
-    if not lean_end_git.origin(ctx):
-        return words
-    try:
-        held = lean_end_git.holds(ctx)
-    except lean_end_git.CannotAsk:
-        held = None
-    return words + fill({True: "pushed", False: "not_pushed", None: "push_unknown"}[held])
-
-
-def opening(ctx):
-    """Return the line that opens the pull request by hand, with the checked result as its text."""
-    body_file = os.path.join(ctx.run, "pr-body.md").replace("\\", "/")
-    return f"gh pr create --head {ctx.branch} --title '{title(ctx)}' --body-file {shlex.quote(body_file)}"
-
-
-def refused_lines(ctx, facts, pull):
-    """Return the end's lines when a printed line did not go through or gh could not be asked; else []."""
-    import lean_end_git
-    stopped, why = pull.get("refused"), pull.get("gh")
-    number = pull.get("number")
-    named = pull.get("url") or f"#{number}"
-    here = fill("on_branch", branch=ctx.branch, state=stands(ctx, facts))
-    if stopped == "push" and not lean_end_git.pushed(ctx):
-        return [here, fill("push_refused", branch=ctx.branch)]
-    if why and (number or pull.get("published")):
-        return [here, fill("gh_unknown", pr=f" {named}" if number else "", why=why)]
-    if why:
-        return [here, fill("gh_no_pr", why=why, line=opening(ctx))]
-    if stopped == "pull":
-        return [here, fill("edit_refused", url=named) if number else fill("create_refused", line=opening(ctx))]
-    return []
-
-
-def accepting(ctx, facts):
-    """Return how a person accepts the findings still open: their own command, one a finding."""
-    import lean_record
-    if not hasattr(lean_record, "open_rows"):
-        return ""
-    ids_ = [ident for ident, _ in lean_record.open_rows(ctx.spec, facts.get("tree"))]
-    script = os.path.join(HERE, "lean_record.py").replace("\\", "/")
-    line = interpreter.script_command(script, "accept-row", shlex.quote(ctx.spec.replace("\\", "/")), "--row",
-                                      ids_[0], "--reason", '"why"') if ids_ else ""
-    others = fill("accept_others", ids=", ".join(ids_[1:])) if ids_[1:] else ""
-    return fill("accept", line=line, others=others) if line else ""
-
-
 def where(ctx, facts, ci):
     """Return where the work lies and what the checks said."""
     import lean_end_git
     if no_pull_request(facts):
-        dirty = stands(ctx, facts)
+        dirty = lean_end_where.stands(ctx, facts)
         opened = held(ctx, "pr", {})
         if number := opened.get("number"):
             return [fill("no_pr_open", url=opened.get("url") or f"#{number}", branch=ctx.branch, uncommitted=dirty)]
@@ -270,14 +218,14 @@ def where(ctx, facts, ci):
     if limited and (lean_limits.stop(ctx.spec) == "no commit" or lean_end_git.remote(ctx)):
         return [limited]
     if not lean_end_git.remote(ctx):
-        return [fill("no_remote", branch=ctx.branch, commits=commits(ctx), state=stands(ctx, facts))]
+        return [fill("no_remote", branch=ctx.branch, commits=commits(ctx), state=lean_end_where.stands(ctx, facts))]
     if not lean_end_git.origin(ctx):
-        return [fill("no_origin", branch=ctx.branch, commits=commits(ctx), state=stands(ctx, facts))]
+        return [fill("no_origin", branch=ctx.branch, commits=commits(ctx), state=lean_end_where.stands(ctx, facts))]
     pull = held(ctx, "pr") or {}
     if not pull.get("number") and (live := lean_end_git.barred(ctx.spec, facts, held(ctx, "reader"))):
-        said = fill("no_pr_reader", rows=joined(live), branch=ctx.branch, state=stands(ctx, facts))
-        return [said + accepting(ctx, facts)]
-    if lines := refused_lines(ctx, facts, pull):
+        said = fill("no_pr_reader", rows=joined(live), branch=ctx.branch, state=lean_end_where.stands(ctx, facts))
+        return [said + lean_end_where.accepting(ctx, facts)]
+    if lines := lean_end_where.refused_lines(ctx, facts, pull, title):
         return lines
     named = pull.get("url") or (f"#{pull['number']}" if pull.get("number") else "")
     out = [fill("pr", url=named) if named else fill("no_pr", branch=ctx.branch)]
