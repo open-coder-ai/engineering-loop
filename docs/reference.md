@@ -17,7 +17,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:dry-run [--keep] [--case <name>] [--permissions strict\|auto]` | The loop in a sandbox |
 | `/engineering-loop:retro [n \| --run <nnn> \| --item <id>]` | Findings per agent across the last n runs (default 10), what repeats across run logs, and the gate's refusals per rule label and session; with `--run` or `--item`, one run from its transcripts |
 
-Flags of `run`: `--full`, `--care` (a second reader), `--wish` (a changed wish), `--specs <folder>`, `--no-questions`,
+Flags of `run`: `--full`, `--care` (a second reader), `--specs <folder>`, `--no-questions`,
 `--model-write` and `--model-review`. With `--full`: `--pr-only`, `--feature <name> --base <project branch>` (or, in a
 layout-1 project, `--item W<nnn> --base <project branch>`; used by the run step), `--model-explore`, `--model-lead`,
 `--model-agents <model>` (explore, write and review only).
@@ -48,7 +48,7 @@ the files; Allow is the push, Deny pushes nothing. Every other push onto the def
 ### Fewer permission prompts
 
 What you are asked depends on Claude Code's [permission mode](https://code.claude.com/docs/en/permission-modes), which
-stays your choice. In auto mode a run asks for little beyond the setup message and changed test commands. In manual
+stays your choice. In auto mode a run asks for little beyond the setup message and a changed settings file. In manual
 mode (`default`) each step asks. How often, for this version, is not measured. The loop never edits your settings.
 
 ### `project_step.py`: the project's steps
@@ -207,7 +207,7 @@ an agent can still commit a secret shape they do not match.
 
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
 `Merge policy` (`pr-only` by default), `Sensitive paths`, `Tests keep` (below), `Budget per run` (setup's first run writes 80 agent runs and a cap of 5000000 tokens; edit the line to change either, `none` for no limit)
-and `Models` (`unset` until the person names a model for each of four groups). `Build` is a command the loop runs in a
+and `Models` (for the full path and projects: `unset` until the person names a model for each of four groups). `Build` is a command the loop runs in a
 clean copy when a test there needs build output git ignores; setup writes the line when it finds such a command. The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project steps".

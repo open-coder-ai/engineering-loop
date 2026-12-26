@@ -42,7 +42,7 @@ fast core set and the test modules that `tools/test_map/` (one small file for ea
 (more than half the suite, or a changed path with no mapping, runs the whole suite; a change to docs, Markdown or figures
 only runs the figure and docs tests). A pull request marked ready for review, every later push to it and every push to
 `main` run the whole suite on Ubuntu; the Windows
-job runs only when the maintainer starts it by hand; native Windows is supported for small tasks only (see the README).
+job runs only when the maintainer starts it by hand; The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
 
 If your change is under `plugins/engineering-loop/`, `python3 tools/build_packaging.py` (no flag) rewrites the
 manifests that are generated from the Claude Code one. Never edit a generated manifest by hand.

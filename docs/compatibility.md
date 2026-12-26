@@ -29,8 +29,10 @@ runs the skill, or that a hook fires in a real session.
 | Grok | Packaged | Finds `skills/` in the plugin folder |
 | Goose | Packaged | A folder built on your machine with `build_packaging.py --build goose` |
 | Antigravity | Packaged | A folder built on your machine with `--build antigravity` |
+| Gemini CLI | Packaged | A folder built on your machine with `--build gemini` |
+| OpenCode | Packaged | Reads `skills/` from a clone |
 
-For the ten packaged agents, the install command is in the plugin README and has never been run. Where an agent
+For the twelve packaged agents, the install command is in the plugin README and has never been run. Where an agent
 cannot start a named sub-agent, the orchestrator starts a fresh session with the agent's file; how well each tool
 does that is not tested.
 
@@ -82,9 +84,8 @@ The start word differs by agent: see "Supported agents" in the
 
 ## Operating systems
 
-Linux is supported; macOS is untested. Native Windows has not had a real run of this version yet; projects and
-`--full` are not supported there, because the whole test suite is not reliably green and strict mode needs Linux. Their notes and
-code paths stay. The tiers below are the evidence, not the support decision. On 2026-12-23 one real run on native
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
+Strict mode needs Linux. The tiers below are the evidence, not the support decision. On 2026-12-23 one real run on native
 Windows reached its pull request, on the full path.
 
 | System | Tier | Evidence |
