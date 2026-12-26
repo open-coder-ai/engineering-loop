@@ -64,8 +64,7 @@ def by_session(previous, session, seen_now):
 # the command's), and the places that refuse with no label. A line with another start is counted under OTHER.
 LABELS = ("item approval", "project approval", "split approval", "feature approval", "tests locked", "secret files",
           "loop files", "spec first", "verified", "remote", "base", "item base", "default-merge", "final pull request",
-          "specs repo", "git-hooks remove", "loop settings", "protected record", "driver record",
-          "commit message", "git identity",
+          "specs repo", "loop settings", "protected record", "driver record", "commit message", "git identity",
           "account git config", "split", "feature folder", "project mode", "person step",
           "feature checkout", "verify checkout", "git config", "git config could not be read",
           "git config --global or --system", "git config --global, --system or an include path", "gh api write",
