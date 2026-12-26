@@ -49,6 +49,7 @@ class JudgeCoreHidden:
         if name in gate_wrappers.FOLDER_PROGRAMS:
             moved = gate_wrappers.working_folder(name, tokens[1:at])
             if moved is None or moved and EXPANSION.search(moved):
+                self.unplaced = True  # it may run in a linked repo: judged as reaching one
                 return [f"{UNREADABLE} ({name} runs the command in a folder the gate cannot tell).{WRITE_OUT}"] \
                     if self.guarded(folder) else []
             folder = os.path.join(folder, drive_path(os.path.expanduser(moved))) if moved else folder

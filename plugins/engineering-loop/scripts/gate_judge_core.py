@@ -25,6 +25,7 @@ class JudgeCore(JudgeCoreRun, JudgeCoreHidden, JudgeCoreRoots, JudgeCoreSimple, 
         self.start = None
         self.roots, self.swept = {}, {}
         self.seen, self.places, self.reach = [], {}, {}  # each text run, its folders; what reached() answered
+        self.unplaced = False  # a command runs in a folder the gate cannot tell
         self.switched, self.worktree, self.started = {}, None, set()
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False

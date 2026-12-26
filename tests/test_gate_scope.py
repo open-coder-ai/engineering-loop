@@ -95,6 +95,7 @@ class Scope(RepoCase):
             "gh pr comment https://github.com/acme/prod/pull/1 --body hi",
             "gh api -X POST repos/acme/prod/issues/5/comments -f body=hi",
             'cd "$SOMEWHERE" && npm publish',
+            "nsenter -t 1 -w git push origin HEAD:main",
             'gh pr comment 1 -R "$OTHER" --body hi',
             "cd ../pr?d && npm publish",
             'cd ../pr"o"d && npm publish',

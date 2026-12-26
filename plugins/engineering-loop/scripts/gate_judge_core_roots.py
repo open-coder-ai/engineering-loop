@@ -28,6 +28,8 @@ class JudgeCoreRoots:
     def reached(self, folder):
         """Say whether a command in a folder the loop does not know may be the loop's all the same: on a branch named
         loop/* or project/*, run in a known folder, or naming a linked repo from outside."""
+        if self.unplaced:
+            return True
         asked = folder, len(self.seen)
         if asked not in self.reach:
             folders = dict.fromkeys([folder, *(place for place in (self.start,) if place), *self.places])
