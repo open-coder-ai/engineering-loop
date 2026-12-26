@@ -16,8 +16,11 @@ COPIES = re.compile(r"\b(?:copytree|unpack_archive)\s*\([^,]*,(?P<into>.*)|\bext
 QUOTED = re.compile(r"""['"]([^'"\n]+)['"]""")  # a copy's destination is read from these, never the source
 REMOVES = re.compile(r"rmtree|remove_tree|rm_r|\b(?:rename|move|replace|rm|rmdir)(?:Sync)?\s*\(|Deno\.remove")
 RUNS = ("-exec", "-execdir", "-ok", "-okdir")
-# a line that is one copy and nothing else: nothing on it can make a source that is not there yet
-ONE_COPY = re.compile(r"[ \t]*(?:cp|mv|ln|install|rsync)[ \t][^;&|<>`$(){}\n]*")
+# A line that is one cp or mv of plain paths and nothing else: nothing on it can make a source that is not there yet,
+# and each source is where python looks for it. So no host:, no ~+ or ~name, no absolute path (/proc, /dev, a Git Bash
+# mount), no quote or glob; ln and rsync read a source that need not be a file here.
+_PLAIN = r"(?:~(?:/[\w./-]*)?|(?![~/])[\w./-]+)"
+ONE_COPY = re.compile(rf"[ \t]*(?:cp|mv)(?:[ \t]+{_PLAIN})+[ \t]*")
 NAMES, PATHS = ("-name", "-iname"), ("-path", "-ipath", "-wholename", "-iwholename")
 
 

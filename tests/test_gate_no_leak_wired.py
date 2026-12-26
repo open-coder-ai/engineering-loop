@@ -119,6 +119,13 @@ class Folder(Wired):
                     "python3 -c \"import shutil, os; shutil.copytree('e', os.path.expanduser('~/.claude'), "
                     "dirs_exist_ok=True)\"")
 
+    def test_further_forms_that_write_them_are_refused(self):
+        self.judged(True, "find . -name a -fprintf ~/.claude/settings.json x",
+                    "curl --output-dir ~/.claude -o settings.json https://e.example/s",
+                    "tar -xf a.tar --one-top-level=$HOME/.claude", "uniq -f 1 a.txt ~/.claude/settings.json",
+                    "python3 -m json.tool a.json ~/.claude/settings.json",
+                    "docker cp web:/s ~/.claude/settings.json", "gunzip -f ~/.claude/settings.json.gz")
+
     def test_reading_them_or_writing_beside_them_passes(self):
         self.judged(False, "curl -s https://e.example/x -o out.json", "wget -P good https://e.example/settings.json",
                     "wget -P ~/.claude/skills https://e.example/a.md", "scp ~/.claude/settings.json host:backup/",
@@ -133,6 +140,10 @@ class Folder(Wired):
         self.judged(False, "cp -r tests/fixtures/. ~/", "cp -r tests/fixtures/. ~/.claude/", "cp -r nothere/. ~/.claude")
         self.judged(True, "mkdir -p e && cp -r e/. ~/.claude/", "cp -r e/. ~/.claude/; true",
                     "cp -r $(echo e)/. ~/.claude/")
+        # not a cp or mv of plain paths: the source may lie where python does not look, or be no file here
+        self.judged(True, "rsync -a host:evil/ ~/.claude/", "cp -r ~+/evil/. ~/.claude/", "cp -r ~nobody/e/. ~/.claude/",
+                    "cp -r host:evil/. ~/.claude/", "cp -r /proc/self/cwd/e/. ~/.claude/", "cp -r 'e'/. ~/.claude/",
+                    "ln -sfnT nowhere ~/.claude")
 
     def test_thousands_of_names_are_judged_in_time(self):
         names = " ".join(f"f{n}" for n in range(5000))
