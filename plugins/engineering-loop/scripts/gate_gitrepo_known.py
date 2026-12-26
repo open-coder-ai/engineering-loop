@@ -142,7 +142,8 @@ def target_built(words):
             value = value if joined and value else words[at + 1] if at + 1 < len(words) else ""
             if BUILT_VALUE.search(value):
                 return True
-    return words[:1] in (["cd"], ["pushd"]) and any(BUILT_VALUE.search(word) for word in words[1:])
+    moves = words and re.match(r"(?:cd|pushd)(?:\$|$)", words[0])
+    return bool(moves) and any(BUILT_VALUE.search(word) for word in words)
 
 
 def reaches(seen, folders, saved):
@@ -159,7 +160,7 @@ def reaches(seen, folders, saved):
     for _, key in saved:
         parts = key.lower().split("/")
         if not os.path.isabs(key) and len(parts) > 2 and re.search(
-                rf"(?<![\w.-]){re.escape('/'.join(parts[-2:]))}(?![\w-])", plain):
+                rf"(?:(?<![\w.-])|(?<=-r)){re.escape('/'.join(parts[-2:]))}(?![\w-])", plain):
             return True
     swept = "-exec" in plain  # find runs a command in each folder under the one it names
     pieces = dict.fromkeys(piece for source in (text, *(word for words in commands for word in words))

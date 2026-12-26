@@ -88,6 +88,8 @@ class Scope(RepoCase):
             "npm -C../prod publish",
             f"twine upload {self.linked}/dist/*",
             "gh pr comment 1 -R acme/prod --body hi",
+            "gh pr comment 1 -Racme/prod --body hi",
+            "cd$IFS../pr${EMPTY}od && npm publish",
             "gh pr comment 1 --repo=github.com/Acme/Prod --body hi",
             "GH_REPO=acme/prod gh issue create --title t --body b",
             "gh pr comment https://github.com/acme/prod/pull/1 --body hi",
