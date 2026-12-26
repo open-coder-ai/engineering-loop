@@ -185,13 +185,14 @@ BESIDE = re.compile(r"(?:cd|mkdir|cat|echo|printf|ls|head|tail|wc|grep|true|test
 def without_notes(command):
     """Return the command without the body of each here-document that is only written to a Markdown note, where no
     other line could run it; else the command as it is."""
-    lines, kept, others, at = command.split("\n"), [], [], 0
+    lines, kept, others, quoted, at = command.split("\n"), [], [], False, 0
     while at < len(lines):
         found = NOTE_OPEN.fullmatch(lines[at])
         kept.append(lines[at])
         at += 1
-        if not found or any(mark in line for line in others for mark in "'\"`\\<"):
+        if not found or quoted:  # after a quote or a redirection on an earlier line, an opener may be a string's text
             others.append(kept[-1])
+            quoted = quoted or any(mark in kept[-1] for mark in "'\"`\\<")
             continue
         tabs, end = found["tabs"] or found["tabs2"], found["end"] or found["end2"]
         close = next((i for i in range(at, len(lines)) if (lines[i].lstrip("\t") if tabs else lines[i]) == end), None)

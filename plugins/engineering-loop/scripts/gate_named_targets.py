@@ -1,5 +1,6 @@
 """Gate: one question of any command: does it write to a target it names, and is that one of the person's settings
 files or the folder they lie in? A program not known to only read the file it names is taken to write it."""
+import bisect
 import os
 import re
 import shlex
@@ -7,6 +8,7 @@ import shlex
 import gate_folders
 import gate_person_settings as settings
 import gate_trust
+from gate_once import once
 
 KEEPS_CONTENT = ("chmod", "chown", "chgrp", "chattr", "setfacl", "cd", "pushd", "export", "declare", "local")
 ELSEWHERE = ("rm", "find")  # gate_person_settings.folder_refusal and the written paths judge these
@@ -173,16 +175,22 @@ def fed(args, folder, source):
     name = os.path.basename(args[0]) if args else ""
     if not name or name in KEEPS_CONTENT or gate_trust.reads_only(name, args[1:]):
         return ""
+    return once(("found by find", source, folder), lambda: found_on(source, folder))
+
+
+def found_on(source, folder):
+    """Return the settings file that a find of the line, piped on, may hand over, else ''."""
     lex = shlex.shlex(source, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
     try:
         words = list(lex)
     except ValueError:
         return ""
+    ends = [at for at, word in enumerate(words) if re.fullmatch(r"[|&;]+", word)] + [len(words)]
     for at, word in enumerate(words):
         if os.path.basename(word) != "find":
             continue
-        end = next((i for i in range(at + 1, len(words)) if re.fullmatch(r"[|&;]+", words[i])), len(words))
+        end = ends[bisect.bisect_left(ends, at + 1)]
         if words[end:end + 1] != ["|"]:
             continue
         found = words[at + 1:end]
