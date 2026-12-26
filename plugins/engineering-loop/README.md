@@ -11,11 +11,11 @@ clear task goes to the small model, the rest to the middle one (a session that a
 itself); the end says
 what is shown by a test and what is not.
 
-For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request.
-Built for Claude Code; the same skills and agent files are packaged for twelve more agents: Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI and OpenCode (see
-"Supported agents" for what has and has not been tested). Which agents get the gate's pre-action hook, and what
-checks the others:
-[Getting started](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md#which-agents-get-a-hook).
+For bigger work, `/engineering-loop:idea-to-pr` takes an idea through a plan you approve once to one pull request. Built
+for Claude Code; the same skills and agent files are packaged for twelve more agents: Cursor, Copilot, Codex, Devin,
+Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, Gemini CLI and OpenCode (see "Supported agents" for what
+has and has not been tested). Which agents get the gate's pre-action hook, and what checks the others: [Getting
+started](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md#which-agents-get-a-hook).
 
 ## Quick start
 
@@ -83,11 +83,11 @@ documents or new tests, one reader.
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
 sub-agents, each in its own fresh session, so no session checks its own work.
 
-There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill with `--full`: it takes the
-orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build: at most 2 verify cycles, so a fail returns to plan at most once. Each stage
-is an **inner loop**, run by that stage's own skill: start the stage's agents, check what they return yourself,
-send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
-follows at that point, which is also why a stage can be run on its own.
+There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill with `--full`: it takes
+the orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build: at most
+2 verify cycles, so a fail returns to plan at most once. Each stage is an **inner loop**, run by that stage's own skill:
+start the stage's agents, check what they return yourself, send fixes back, commit. A skill is never an agent; it is the
+set of instructions the same orchestrator agent follows at that point, which is also why a stage can be run on its own.
 
 <p><img src="../../docs/assets/overview.svg" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, the feature files (layout 1: the backlog) and the preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next (in layout 1 one at a time; in a split, ready features may run beside each other), reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are four: approve the folder, lift a park, Allow a new project's first push, and open and merge the one pull request; the gate refuses an agent's push to the default branch, except a new project's first push, which a person Allows, so a person's merge is how the work reaches it. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
 
@@ -144,7 +144,8 @@ The loop writes to two places and never mixes them.
   in neither repo.
 - The loop commits to the specs repo directly on its default branch as it goes, and pushes. The production repo is
   only ever changed through a pull request.
-- On the full path the pull request links to its spec folder; a spec, plan or settings file found in the production repo is refused.
+- On the full path the pull request links to its spec folder; a spec, plan or settings file found in the production repo
+  is refused.
 
 ## Layout
 Each stage is one skill folder holding its own inner loop: the stage's instructions for the orchestrator agent, and
@@ -288,9 +289,10 @@ Not tested: the packs have never been used in a run. How often the security sign
 unmeasured; two such cases are unit-tested, no more. There are no language-specific rule packs.
 
 ## Rules the loop enforces itself
-Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. A run without `--full` has no spec, tests lock or verify record; the program's facts on
-the exact tree stand in their place. The five apply on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the gate,
-when python runs it, still refuses on every branch a PowerShell call (unread), a push to the default branch and a
+Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. A run without
+`--full` has no spec, tests lock or verify record; the program's facts on the exact tree stand in their place. The five
+apply on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the
+gate, when python runs it, still refuses on every branch a PowerShell call (unread), a push to the default branch and a
 push that forces or deletes; with no python, the hook refuses only on a loop branch (`docs/gate-layers.md`).
 
 | Rule | Refused |
@@ -377,8 +379,8 @@ stand in for the gate. The gate's entry:
   worktree, whose `.git` is a file, is read only through git.)
 
 ### Windows
-Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still missing. For now use WSL for real work.
-Strict mode needs Linux.
+Linux is supported; macOS is untested. The loop's tests pass on native Windows; a person's real run there is still
+missing. For now use WSL for real work. Strict mode needs Linux.
 
 On 2026-12-23 one real run on native Windows reached its pull request, on the full path.
 
@@ -493,7 +495,8 @@ Every agent file declares its tools, so a missing tool, not an instruction, is t
 | verifier | `Read, Grep, Glob, Bash, Write` |
 | test author, implementer, builder, coder | `Read, Grep, Glob, Bash, Edit, Write` |
 
-`Bash` is not a sandbox: an agent that has it can still write files and use the network. It is withheld from the nine agents that never need to run anything.
+`Bash` is not a sandbox: an agent that has it can still write files and use the network. It is withheld from the nine
+agents that never need to run anything.
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -526,23 +529,24 @@ On the full path:
 
 ## What it drops
 Regulated-environment stages and guardrails: attestation, bank checks, standards repos, tiers, the crew and cell
-hand-over, estimates as commitments, Jira, Artifactory, a second human approver, and the "cannot execute" limits.
-Here the test commands in your settings are really run and CI is watched and fixed. The pull request is left open and verified for you; only a
-person merges into the default branch.
+hand-over, estimates as commitments, Jira, Artifactory, a second human approver, and the "cannot execute" limits. Here
+the test commands in your settings are really run and CI is watched and fixed. The pull request is left open and
+verified for you; only a person merges into the default branch.
 
 ## Settings
-The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what
-it finds in the production repo (test commands, default branch, CI).
-`Merge policy` there is `pr-only`: the run stops at an open pull request (see "Merge policy").
-`Sensitive paths` there lists the components where any change, a deletion included, gets the security pack and the
-security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
-folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
-refused the folder and must be given its own with `loop_paths.py set --specs <folder> --name <name>`.
-`Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; setup's first run writes 80
-agent runs and a cap of 5000000 tokens (edit the line to change either; `none` sets no limit). When either is reached the run stops and reports; it does not raise its own budget.
-The agent-run count is the dependable one: a token count exists only where the tool reports it.
-`Models` there is the model each group of agents is started with. It is `unset` until you name a model for each of
-four groups at intake (no default), and a flag on run overrides it for one run. A run without `--full` needs none of this. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what it
+finds in the production repo (test commands, default branch, CI). `Merge policy` there is `pr-only`: the run stops at an
+open pull request (see "Merge policy"). `Sensitive paths` there lists the components where any change, a deletion
+included, gets the security pack and the security reviewer agent. `Production repo` there holds the production key
+`loop_paths.py show` prints. A project folder is claimed by the first repo that reserves a spec in it; after that,
+another repo with the same name is refused the folder and must be given its own with `loop_paths.py set --specs <folder>
+--name <name>`. `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use;
+setup's first run writes 80 agent runs and a cap of 5000000 tokens (edit the line to change either; `none` sets no
+limit). When either is reached the run stops and reports; it does not raise its own budget. The agent-run count is the
+dependable one: a token count exists only where the tool reports it. `Models` there is the model each group of agents is
+started with. It is `unset` until you name a model for each of four groups at intake (no default), and a flag on run
+overrides it for one run. A run without `--full` needs none of this. Pass `--no-questions` to never be asked anything;
+assumptions are listed at the top of the spec.
 
 ### Models
 A run without `--full` picks the model itself, and you may name one. On the full path and in projects the choice is
