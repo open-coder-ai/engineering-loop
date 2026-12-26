@@ -11,7 +11,8 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.4.6.
 
-- A push of a loop's branch from another copy of the project is judged like one from the project itself.
+- A push of a loop's branch from another copy of the project is judged like one from the project itself, also beside
+  `--tags` and as `git subtree push`.
 
 Version 0.4.5.
 

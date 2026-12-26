@@ -7,7 +7,7 @@ from gate_base import EDIT_VALUE_FLAGS, LOOP_PREFIX, LOOP_REF, MERGE_VALUE_FLAGS
 from gate_ghwords import letters, loop_refs
 from gate_gitrefs_push import (  # noqa: F401
     CURRENT_BRANCH, HEADS, bare_specs, current_branch_pushes, fetched_onto, named_specs, push_config, push_flags,
-    push_operands, push_remote, pushed_refs, reaches_default,
+    push_operands, push_remote, pushed_refs, reaches_default, subtree_push,
 )
 from gate_gitrepo import default_names, operands
 
@@ -168,7 +168,7 @@ def local_branch(repo, name):
 
 def reads_head(args):
     """Say whether a git push sends the checked-out branch: no refspec, or HEAD or @ as a source."""
-    if {"--all", "--mirror", "--tags", "--delete", "-d"} & set(args):
+    if {"--all", "--mirror", "--delete", "-d"} & set(args) or "--tags" in args and not push_operands(args):
         return False
     refspecs = push_operands(args)
     return not named_specs(args) or any(spec.lstrip("+").partition(":")[0] in ("HEAD", "@") for spec in refspecs)

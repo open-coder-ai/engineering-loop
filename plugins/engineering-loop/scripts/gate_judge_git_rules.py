@@ -14,7 +14,7 @@ import os
 import re
 import shlex
 from gate_base import (
-    ALIAS_DEPTH, BARE_REFUSAL, BRACES, EVAL_WORD, EXPANSION, GIT_VALUE_FLAGS, HOOKS_REFUSAL, loop_branch,
+    ALIAS_DEPTH, BARE_REFUSAL, BRACES, EVAL_WORD, EXPANSION, GIT_VALUE_FLAGS, HOOKS_REFUSAL, loop_branch, LOOP_PREFIX,
     secret_refusal, UNREADABLE,
 )
 from gate_shell import git_folder, option_pairs, subcommand, words, words_after_a_built_subcommand
@@ -26,7 +26,9 @@ from gate_gitconfig import (
 from gate_gitrepo import (
     alias_of, commit_subject, index_only, item_branch_known, judges_config, known, refusable, remote_names, sweep,
 )
-from gate_gitrefs import commit_event, fetched_onto, foreign_tree, reads_head, rewritten_ref
+from gate_gitrefs import (
+    commit_event, fetched_onto, foreign_tree, reaches_default, reads_head, rewritten_ref, subtree_push,
+)
 from gate_judge_git_names import (
     CONFIG_ENV_REFUSAL, CONFIG_IFS_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_UNREAD_REFUSAL, FETCH_CONFIG,
     FETCH_CONFIG_REFUSAL, forged_fetch, NOT_RESOLVED_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, SETTINGS_REFUSAL,
@@ -178,9 +180,13 @@ class JudgeGitRules:
             found.append(f"{UNREADABLE} (a push of HEAD, or with no refspec, follows git worktree add and a cd in the "
                          "same command: the gate cannot tell which branch is sent. Push in its own command and name "
                          "the branch).")
+        split = subtree_push(word, args)
+        for place in gate_elsewhere.pushed_places(folder, target, options) if resolved and (
+                split or word == "push") else ():
+            if not split or LOOP_PREFIX.match(split[1].partition(":")[2]) or reaches_default(
+                    split, None, place, options):  # a history split off for another branch is the person's own
+                found += self.push_rules(split or args, place, options, text)
         if word == "push" and resolved:
-            for place in gate_elsewhere.pushed_places(folder, target, options):
-                found += self.push_rules(args, place, options, text)
             if self.worktree and not known(target) and known(self.worktree[0]):
                 # the folder is the worktree this command adds: it does not exist yet, so judge the push as one of the
                 # repo it was added to (a push of main from a worktree lands on the remote's main all the same)
