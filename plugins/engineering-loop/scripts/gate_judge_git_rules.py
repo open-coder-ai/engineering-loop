@@ -165,7 +165,7 @@ class JudgeGitRules:
         elif word in ("checkout", "switch"):
             self.moved[os.path.realpath(where)] = gate_elsewhere.moved_to(word, args, where) or self.moved.get(
                 os.path.realpath(where))
-        if not known(where) and judges_config(where):  # an item session: the commands git -c runs are judged in every repo
+        if not known(where) and judges_config(where):  # an item session: what git -c runs is judged in every repo
             found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
