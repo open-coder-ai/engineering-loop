@@ -1,4 +1,5 @@
 """Find the heredocs of a shell command as bash does: outside quotes and comments, the delimiter the whole word."""
+import os
 import re
 
 from gate_base import tick
@@ -180,39 +181,38 @@ def write_hint(command):
     return WRITE_HINT if "<<" in command and re.search(r"(?<![<>&\d])>>?[ \t]*[\w./~-]+|\btee\b", command) else ""
 
 
-# a line that only puts a here-document with a quoted end word into a note or a new file, after a cd or mkdir at most
+# a command's first line that only puts a here-document with a quoted end word into a note or a new file, after one cd
+# or mkdir of a plain folder at most
+_PATH = r"[\w./~-]+"
+_NOTE = _PATH + r"\.(?:md|txt|rst|py)"
 NOTE_OPEN = re.compile(
-    r"""(?:(?:cd|mkdir)[ \t][^;&|<>'"`$\\(){}]*&&[ \t]*)?cat[ \t]*"""
-    r"""(?:>>?[ \t]*[\w./~-]+\.(?:md|txt|rst|py)[ \t]*<<(?P<tabs>-?)[ \t]*(?P<q>['"])(?P<end>\w+)(?P=q)"""
-    r"""|<<(?P<tabs2>-?)[ \t]*(?P<q2>['"])(?P<end2>\w+)(?P=q2)[ \t]*>>?[ \t]*[\w./~-]+\.(?:md|txt|rst|py))[ \t]*""")
-# what may stand on the other lines without a note's text ever being run
-BESIDE = re.compile(r"(?:cd|mkdir|cat|echo|printf|ls|head|tail|wc|grep|true|test"
-                    r"|git[ \t]+(?:add|status|diff|log|commit))(?![\w.-])")
+    rf"(?:(?P<step>cd|mkdir(?:[ \t]+-p)?)[ \t]+(?P<at>{_PATH})[ \t]*&&[ \t]*)?cat[ \t]*"
+    rf"""(?:>>?[ \t]*(?P<to>{_NOTE})[ \t]*<<(?P<tabs>-?)[ \t]*(?P<q>['"])(?P<end>\w+)(?P=q)"""
+    rf"""|<<(?P<tabs2>-?)[ \t]*(?P<q2>['"])(?P<end2>\w+)(?P=q2)[ \t]*>>?[ \t]*(?P<to2>{_NOTE}))[ \t]*""")
 
 
-def without_notes(command):
-    """Return the command without the body of each here-document that is only written to a .md, .txt, .rst or .py
-    file, where no other line could run it; else the command as it is."""
-    lines, kept, others, quoted, at = command.split("\n"), [], [], False, 0
-    while at < len(lines):
-        found = NOTE_OPEN.fullmatch(lines[at])
-        kept.append(lines[at])
-        at += 1
-        if not found or quoted:  # after a quote or a redirection on an earlier line, an opener may be a string's text
-            others.append(kept[-1])
-            quoted = quoted or any(mark in kept[-1] for mark in "'\"`\\<")
-            continue
-        tabs, end = found["tabs"] or found["tabs2"], found["end"] or found["end2"]
-        close = next((i for i in range(at, len(lines)) if (lines[i].lstrip("\t") if tabs else lines[i]) == end), None)
-        if close is None:
-            return command
-        at = close + 1
-    if len(kept) == len(lines):
+def a_new_note(found, folder):
+    """Say whether the file the line writes is a plain file of its own: in no hidden folder, through no link."""
+    base = os.path.join(folder, os.path.expanduser(found["at"])) if found["step"] == "cd" else folder
+    target = os.path.expanduser(found["to"] or found["to2"])
+    named = [*target.split("/"), *(found["at"] or "").split("/")]
+    if any(part.startswith(".") and part not in (".", "..") for part in named):
+        return False
+    real = os.path.realpath(os.path.join(base, target))
+    plain = os.path.normpath(os.path.join(os.path.realpath(base), target))
+    return real == plain and (not os.path.exists(real) or os.path.isfile(real))
+
+
+def without_notes(command, folder="."):
+    """Return the first line alone of a command that is nothing but one here-document put into a .md, .txt, .rst or
+    .py file; else the command as it is. With anything after it, a later word could run the file."""
+    first, _, rest = command.partition("\n")
+    found = NOTE_OPEN.fullmatch(first)
+    if not found:
         return command
-    for part in (part.strip() for line in others for part in re.split(r"[;&|]", line)):
-        if part and not BESIDE.match(part) or any(mark in part for mark in ("$(", "`", "<(", ">(")):
-            return command
-        if part.startswith("git") and any(".py" in line for line in kept):
-            return command  # a hook of git's may run the tests, the new file among them
-    return "\n".join(kept)
-
+    tabs, end = found["tabs"] or found["tabs2"], found["end"] or found["end2"]
+    lines = rest.split("\n")
+    close = next((at for at, line in enumerate(lines) if (line.lstrip("\t") if tabs else line) == end), None)
+    if close is None or any(lines[close + 1:]) or not a_new_note(found, folder):
+        return command
+    return first

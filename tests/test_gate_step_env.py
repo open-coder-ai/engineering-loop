@@ -28,8 +28,8 @@ class NotesAreNoCommand(unittest.TestCase):
     def test_a_note_passes(self):
         for command in (self.NOTE, "cat >> docs/NOTES.md <<\"END\"\n" + self.PROSE + "\nEND",
                         "cat <<'EOF' > notes.md\n" + self.PROSE + "\nEOF",
-                        "mkdir -p docs && cat > docs/a.md <<'EOF'\n" + self.PROSE + "\nEOF\nwc -l docs/a.md",
-                        self.NOTE + "\ngit add notes.md && git status"):
+                        "mkdir -p docs && cat > docs/a.md <<'EOF'\n" + self.PROSE + "\nEOF",
+                        "cd docs && cat > a.py <<-'EOF'\n" + self.PROSE + "\n\tEOF\n"):
             with self.subTest(command=command):
                 self.assertEqual(gate_step_env.clearing(command), [], command)
 
@@ -43,9 +43,23 @@ class NotesAreNoCommand(unittest.TestCase):
                         "cat > notes.md <<'EOF'\nx\n EOF\nunset CLAUDECODE",
                         "cat > n.md <<'EOF'" + body + "\ncat n.md > >(sh)",
                         "cat > n.md <<'EOF'" + body + "\ncat <(cat n.md) | sh", "cat > n.md <<'EOF'" + body + "\ncat n.md | sh",
-                        "cat > n.md <<'EOF'" + body + "\nGIT_EXTERNAL_DIFF=sh git diff n.md"):
+                        "cat > n.md <<'EOF'" + body + "\nGIT_EXTERNAL_DIFF=sh git diff n.md",
+                        # anything before the opener but one plain cd or mkdir, or anything after the end word
+                        "cd . # && cat > n.md <<'EOF'" + body, "mkdir -p d #x && cat > n.md <<'EOF'" + body,
+                        "cat() (sh)\ncat > n.md <<'EOF'" + body, "cat > n.md <<'EOF'" + body + "\ntrue=1 sh n.md",
+                        "cat > n.md <<'EOF'" + body + "\ntest/run.sh n.md", "cat > n.md <<'EOF'" + body + "\nwc -l n.md",
+                        "cat > n.md <<'EOF'" + body + "\ngit commit -m x",
+                        "cat > .git/hooks/n.md <<'EOF'" + body, "cd .husky && cat > n.md <<'EOF'" + body):
             with self.subTest(command=command):
                 self.assertTrue(gate_step_env.clearing(command), command)
+
+    def test_a_note_through_a_link_is_judged(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        if not hasattr(os, "symlink") or os.name == "nt":
+            return  # a link needs a right this system may not give
+        os.symlink("run.sh", os.path.join(folder, "linked.md"))
+        self.assertTrue(gate_step_env.clearing("cat > linked.md <<'EOF'\nunset CLAUDECODE\nEOF", folder))
 
 
 class ARefusedWriteNamesThePlainWay(unittest.TestCase):
