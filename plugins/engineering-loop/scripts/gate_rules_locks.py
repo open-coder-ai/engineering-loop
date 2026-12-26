@@ -2,10 +2,13 @@
 import os
 import re
 import subprocess
+import sys
 
 import check_tests_locked
 import loop_paths
 import gate_has_project
+import records_place
+import records_witness
 from gate_base import CannotCheck, git, names
 
 
@@ -15,6 +18,20 @@ from gate_base import CannotCheck, git, names
 # The 'tests:' marker stays so that a task commit of type test ('test: 006 T05 title') is not a tests commit.
 TESTS_COMMIT = re.compile(
     r"^(?:(?:fixup|squash|amend)! )*(?:test: )?(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
+
+
+def records_first(repo, hook):
+    """Hold the records inside the project against the copy in the loop's home before a rule reads one, so that a lock
+    that was deleted or changed is never read as no lock or as another. A copy that can't vouch is a refusal. `hook`: a
+    hook that lets a command pass says nothing, so what was put back is said by the next step."""
+    try:
+        root = loop_paths.production_root(repo)
+        inside = os.path.join(records_place.main_root(root), records_place.FOLDER) if root else ""
+        said = records_witness.held(loop_paths.home(), inside, later=hook) if inside else ""
+    except (loop_paths.NotSet, OSError, subprocess.SubprocessError) as error:
+        raise CannotCheck(str(error)) from error
+    if said and not hook:
+        print(said, file=sys.stderr)
 
 
 def working_file(path):

@@ -15,8 +15,9 @@ from records_witness_files import LOG, RUN, TRUSTED, bytes_of, kind, on_disk, pl
 from records_witness_store import ASIDE, HINT, RECORDS, Unvouched, blob_id
 
 MOST = 5  # names a line lists
-BACK = ("The loop's notes in {top} were not as the loop left them, and were put back: {names}. What lay there is kept "
-        "in the loop's home.")
+LINKED = "not a plain file"
+BACK = "The loop's notes in {top} were not as the loop left them, and were put back: {names}."
+KEPT = " What lay there is kept in {path}, git branch {branches}."
 UNKNOWN = ("the loop's home holds no copy of the notes in {top}, so it cannot say that these are the loop's: {names}. "
            "Nothing was changed. A person looks at them and takes them away; what they approved is then asked again")
 OLDER = ("the loop's home holds an older state of the notes in {top} than the notes themselves (a home that came back "
@@ -32,7 +33,10 @@ def words(place, back, history):
     names = [f"{clean_text(name.partition('/')[2] or name)} ({why})" for name, why in rows]
     more = [f"and {len(names) - MOST} more"] if len(names) > MOST else []
     listed = [*(["their git history"] if history else []), *names[:MOST], *more]
-    return BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
+    kept = [branch for branch, there in (("aside", set(back.values()) - {"gone", LINKED}),
+                                         ("aside-past", history == past.KEPT)) if there]
+    said = BACK.format(top=place.top, names=", ".join(listed)) if listed else ""
+    return said + (KEPT.format(path=place.store.path, branches=" and ".join(kept)) if kept else "")
 
 
 def trusted(disk):
@@ -95,12 +99,15 @@ class Turn:
         why = {}
         for name in {*self.held, *self.disk}:
             data = self.disk.get(name)
-            if name not in self.held:
-                if kind(name) == "program":
-                    why[name] = "not written by the loop"
-            elif name not in self.disk:
+            if name not in self.held and kind(name) != "program":
+                continue
+            if name not in self.disk:
                 why[name] = "gone"
-            elif data is None or kind(name) != "written" and blob_id(data) != self.held[name]:
+            elif data is None:
+                why[name] = LINKED
+            elif name not in self.held:
+                why[name] = "not written by the loop"
+            elif kind(name) != "written" and blob_id(data) != self.held[name]:
                 why[name] = "changed"
         return why
 
@@ -139,10 +146,11 @@ class Turn:
             put_file(os.path.dirname(self.hint), HINT, tip)
 
 
-def looked(home, path, step="", edit=None):
+def looked(home, path, step="", edit=None, later=False):
     """Hold the copy for one turn: put back what must be, take what may change when only a step is named, and make the
     change edit(turn, name, what was put back) returns, {name: bytes or None}, in the copy before the folder. Return
-    the words, or None for records that have no copy."""
+    the words, or None for records that have no copy. `later`: the caller has nobody to say them to, so they wait for
+    the next look."""
     place = place_of(home, path)
     if place is None:
         return None
@@ -160,12 +168,12 @@ def looked(home, path, step="", edit=None):
             for name, data in sorted(changes.items()):
                 put_file(place.top, name, data)
             turn.noted()
-        return words(place, back, turn.history)
+        return place.store.told(words(place, back, turn.history), later)
 
 
-def held(home, path):
+def held(home, path, later=False):
     """Look at the records a path belongs to, before a step believes one."""
-    return looked(home, path) or ""
+    return looked(home, path, later=later) or ""
 
 
 def seen(home, path, step):

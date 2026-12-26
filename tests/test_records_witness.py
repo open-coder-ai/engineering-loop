@@ -97,6 +97,27 @@ class Records(Witnessed):
         self.assertFalse(os.path.lexists(self.path(f"{TOP}/approval.json")))
         self.assertIn(b"nobody", self.store().aside(f"{os.path.basename(self.project)}/{TOP}/approval.json"))
 
+    def test_the_words_say_where_the_found_version_lies_and_only_when_there_is_one(self):
+        os.remove(self.path(LOG))
+        self.assertNotIn("is kept", self.back("run-log.jsonl (gone)"))
+        write(self.project, LOCK, "found\n")
+        said = self.back("tests-lock.json (changed)")
+        self.assertIn(f"What lay there is kept in {self.store().path}, git branch aside.", said)
+        name = f"aside:{os.path.basename(self.project)}/{LOCK}"
+        self.assertEqual("found", self.git("--git-dir", self.store().path, "show", name))
+
+    def test_words_nobody_could_hear_wait_for_the_next_look(self):
+        write(self.project, LOCK, "found\n")
+        first = witness.held(self.home, self.specs, later=True)
+        os.remove(self.path(LOG))
+        self.assertEqual([first], self.held().splitlines()[:1])
+        self.assertEqual("", self.held())
+
+    def test_a_home_that_was_never_made_knows_no_records(self):
+        nowhere = os.path.join(self.home, "nowhere")
+        self.assertEqual("", witness.held(nowhere, self.specs))
+        self.assertFalse(os.path.exists(nowhere))
+
     def test_line_ends_and_an_added_line_of_the_log_are_no_records(self):
         for text in ("{\"kind\": \"start\"}\r\n", "{\"kind\": \"start\"}\n{\"kind\": \"end\"}\n", ""):
             with self.subTest(text=text):
@@ -161,7 +182,7 @@ class Records(Witnessed):
         write(other, "lock", "{\"tasks\": 1}\n")
         os.remove(self.path(LOCK))
         os.symlink(os.path.join(other, "lock"), self.path(LOCK))
-        self.back("tests-lock.json (changed)")
+        self.assertNotIn("is kept", self.back("tests-lock.json (not a plain file)"))
         self.assertFalse(os.path.islink(self.path(LOCK)))
         rmtree(self.path(TOP))
         os.symlink(other, self.path(TOP))

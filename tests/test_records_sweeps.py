@@ -68,6 +68,8 @@ class Sweeps(FullInside):
 
     def believed(self, kept, swept, commit, gone):
         """Assert that the next steps go by the records as they were."""
+        self.gate('git commit -m "feat: [top] T01 top"')  # before any step of the loop has looked
+        self.assertEqual(kept, self.files())
         first, said = self.step("collect_run_summary.py", "budget", self.top, "--runs", "80")
         self.assertEqual(first, 0, said)
         self.assertEqual(kept, self.files())
@@ -81,6 +83,7 @@ class Sweeps(FullInside):
             same = all(self.read(self.repo, name) == self.tests[name] for name in tests)
             code, said = self.step("check_tests_locked.py", "verify-lock", self.top)
             self.assertEqual(code, 0 if same else 1, said)
+            self.assertEqual(not same, "- tests locked:" in self.step("loop_gate.py", "check", "commit")[1])
         if self.table is not None:
             code, said = self.step("verify_record.py", "check", self.top)
             now = self.read(self.top, "verify.md")

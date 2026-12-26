@@ -17,7 +17,7 @@ from gate_rules_approval import (  # noqa: F401
 )
 from gate_rules_locks import (  # noqa: F401
     TESTS_COMMIT, working_file, tests_locks, rule_lock_file, has_lock, foreign_merge, merging, blob_of, automatic_tree,
-    hand_edited, edited_by_run, rule_tests_locked, rule_lock_kept, rule_project_lock,
+    hand_edited, edited_by_run, records_first, rule_tests_locked, rule_lock_kept, rule_project_lock,
 )
 from gate_rules_refs import (  # noqa: F401
     base_ref, base_commit, rule_no_secret_files, rule_no_loop_files, rule_spec_first, rule_verified, rule_pushed,
@@ -67,6 +67,7 @@ def of_branch(repo, event, command="", tests_commit=False, asked=False, message_
         if asked and event in ("pr", "merge"):
             raise CannotCheck("not on a loop branch: nothing was checked")
         return []
+    records_first(repo, agent)
     paths = specs_paths(repo)
     folder = spec_folder(paths, name)
     try:

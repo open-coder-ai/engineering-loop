@@ -176,6 +176,46 @@ class Logs(Steps):
         self.assertFalse(os.path.exists(os.path.join(self.top, ".run")))
 
 
+class Gate(Steps):
+    """The gate, which reads the lock itself when it judges a commit, a push or a pull request."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.lock()[0], 0)
+        self.git("checkout", "-q", "-b", "loop/top")
+        write(self.repo, "tests/test_one.py", "import unittest  # weaker\n")
+        self.git("add", "-A")
+
+    def test_a_commit_is_judged_by_a_lock_that_was_deleted(self):
+        for judged in (lambda: self.gate('git commit -m "feat: x"'), lambda: self.loop("loop_gate.py", "check", "commit")[1]):
+            os.remove(os.path.join(self.top, "tests-lock.json"))
+            said = judged()
+            self.assertIn("tests locked: tests/test_one.py", said)
+            self.assertTrue(os.path.isfile(os.path.join(self.top, "tests-lock.json")))
+
+    def test_what_the_hook_put_back_is_said_by_the_next_step_once(self):
+        os.remove(os.path.join(self.top, "tests-lock.json"))
+        self.gate('git commit -m "feat: x"')
+        said = [self.loop("check_tests_locked.py", "verify-lock", self.top)[1] for _ in range(2)]
+        self.assertIn("tests-lock.json (gone)", said[0])
+        self.assertNotIn("put back", said[1])
+
+    def test_a_copy_that_cannot_vouch_is_a_refusal_with_a_way_on(self):
+        copies = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "witness")
+        os.rename(copies, copies + "-away")
+        code, out = self.loop("loop_gate.py", "check", "commit")
+        self.assertNotEqual(code, 0, out)
+        for said in (self.gate('git commit -m "feat: x"'), out):
+            self.assertIn("holds no copy of the notes", said)
+            self.assertIn("A person looks at them and takes them away", said)
+            self.assertNotIn("Traceback", said)
+
+    def test_another_command_is_not_looked_at_for(self):
+        os.remove(os.path.join(self.top, "tests-lock.json"))
+        self.assertNotIn('"deny"', self.gate("ls"))
+        self.assertFalse(os.path.exists(os.path.join(self.top, "tests-lock.json")))
+
+
 class Reservations(Steps):
     """The features of the full path, and an old project's folder beside it."""
 

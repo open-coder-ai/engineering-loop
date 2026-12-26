@@ -82,6 +82,22 @@ class Store:
         finally:
             os.close(descriptor)
 
+    def told(self, words, later):
+        """Return the words to say now, with those that waited; with `later` they are left for the next look."""
+        path = os.path.join(self.folder, "unsaid")
+        if later:
+            if words:
+                with open(path, "a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(words + "\n")
+            return words
+        try:
+            with open(path, encoding="utf-8") as handle:
+                waited = handle.read().splitlines()
+            os.remove(path)
+        except FileNotFoundError:
+            return words
+        return "\n".join([*waited, *([words] if words else [])])
+
     def there(self):
         """Say whether a copy was made."""
         return os.path.lexists(self.path)

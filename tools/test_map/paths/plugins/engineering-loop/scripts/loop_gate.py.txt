@@ -138,6 +138,8 @@ test_project_trust_site
 test_project_unpark
 test_readme_contracts
 test_records_place
+test_records_steps
+test_records_sweeps
 test_repin_gate_layout2
 test_rules_hook_shell
 test_run_log_hook

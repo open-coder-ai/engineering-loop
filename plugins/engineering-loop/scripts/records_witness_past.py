@@ -14,6 +14,7 @@ STRANGE = ("{top} holds a git folder that is not the one the loop made there. No
            "it and moves {top} away; the next step then puts the loop's own back")
 FAILED = "the history of the loop's notes in {top} could not be put back from the loop's home (git: {said})"
 HEADS = "refs/heads/"
+KEPT, LOST = "kept", "lost"  # what became of a past that was not the loop's
 
 
 def head(top):
@@ -63,19 +64,19 @@ def fetched_back(store, top, branch, ref):
 
 def look(store, refs, top, made):
     """Take new commits of the records into the copy, or put its last one back; return (the commit before, the commit
-    now, whether it was put back). `made`: the git folder was made just now."""
+    now, '' or, when it was put back, whether the other past is KEPT aside or LOST). `made`: the git folder was made
+    just now."""
     known = next(((ref[len(PAST):], ident) for ref, ident in refs.items() if ref.startswith(PAST)), None)
     branch, commit = head(top)
     if not known:
         if commit and branch and not fetch(store, top, branch, PAST + branch):
             raise store.lost("the notes' own history cannot be read")
-        return "", commit, False
+        return "", commit, ""
     was, last = known
     if branch != was and not made:
         raise Unvouched(BRANCH.format(top=top, was=was, now=f"the branch {branch}" if branch else "no branch"))
     if commit == last or commit and not made and fetch(store, top, was, PAST + was):
-        return last, commit, False
-    if commit and not made:
-        fetch(store, top, was, "refs/heads/aside-past", force=True)
+        return last, commit, ""
+    kept = commit and not made and fetch(store, top, was, "refs/heads/aside-past", force=True)
     fetched_back(store, top, was, PAST + was)
-    return last, last, True
+    return last, last, KEPT if kept else LOST
