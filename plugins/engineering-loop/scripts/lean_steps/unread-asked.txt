@@ -1,0 +1,5 @@
+Nobody but the author has read this change: __WHY__. The reader was ordered for a reason: __REASON__.
+DO: ask the person: have it read again, or go on though nobody read it? Do nothing until they say.
+DO: only if they say to go on, run: __GOON__
+If it is to be read again, or a reply is still to come, do this and then run NEXT:
+__ORDER__

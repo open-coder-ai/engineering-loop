@@ -56,9 +56,9 @@ class Walking(LeanWalk):
         self.assertIn(COMMIT, out)
         return out
 
-    def reader_step(self):
-        """Take a run to the step that has the reader read."""
-        out = self.to_build("public")
+    def reader_step(self, touches="public"):
+        """Take a run to the step that has the reader read; what others build on is a reason for one."""
+        out = self.to_build(touches)
         self.build(out)
         return self.step(next_line(out))
 
@@ -194,7 +194,7 @@ class Walks(Walking):
         self.assertEqual(self.says(out), "")
 
     def test_no_reply_is_said_once_then_the_run_goes_on(self):
-        out = self.reader_step()
+        out = self.reader_step("none")  # ordered as usual: with a reason of its own the person is asked
         again = self.step(next_line(out))
         self.assertIn("No reply was seen.", again)
         self.assertEqual(again.replace("No reply was seen.\n", ""), out)
@@ -203,7 +203,7 @@ class Walks(Walking):
         self.assertEqual((reader["state"], reader["why"]), ("not-read", "no reply of the reader was seen"))
 
     def test_a_reply_that_does_not_read_is_ordered_once_more(self):
-        out = self.reader_step()
+        out = self.reader_step("none")
         self.reply(out, "I could not.")
         again = self.step(next_line(out))
         self.assertIn("Reader: ", again)

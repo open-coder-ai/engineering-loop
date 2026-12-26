@@ -89,3 +89,13 @@ def once_more(ctx, facts):
     write_atomic(said, names)
     return [f"an old test expects something else now; if the request does not ask for that, put it back: {name}"
             for name in names.split("\n")]
+
+
+def unnamed(ctx, facts):
+    """Return the step that says, once for these files, which are left out because nobody named them, else None."""
+    left = facts.get("left_as_is") or []
+    said = show.at(ctx, "left.said")
+    if not left or show.read(said) == "\n".join(left):
+        return None
+    write_atomic(said, "\n".join(left))
+    return show.step("left", show.again_line(ctx), files=lean_kept.some(left))

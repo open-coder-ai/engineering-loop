@@ -3,10 +3,10 @@ import json
 import os
 
 import lean_check
-import lean_kept
 import lean_next_points
 import lean_points
 import lean_show as show
+import lean_unread
 from lean_end_facts import timed_out
 from loop_md import write_atomic
 
@@ -94,7 +94,7 @@ def follow(ctx, facts):
         return send_back(ctx, rows)
     if facts["answers"] or facts.get("unasked"):  # nothing is committed until the person says which
         return on_answer(ctx)
-    said = unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
+    said = lean_next_points.unnamed(ctx, facts)  # rows left without tries: no pull request, nothing to read
     return said or (end(ctx) if rows else read_or_end(ctx, facts))
 
 
@@ -106,16 +106,6 @@ def on_answer(ctx):
     import lean_record
     facts = lean_record.get(ctx.spec, "facts")
     return lean_asked.question(ctx, facts, lean_kinds.worth_sending(facts, lean_facts.blocking(facts, False)))
-
-
-def unnamed(ctx, facts):
-    """Return the step that says, once for these files, which are left out because nobody named them, else None."""
-    left = facts.get("left_as_is") or []
-    said = show.at(ctx, "left.said")
-    if not left or show.read(said) == "\n".join(left):
-        return None
-    write_atomic(said, "\n".join(left))
-    return show.step("left", show.again_line(ctx), files=lean_kept.some(left))
 
 
 def order_reader(ctx, reader, rows):
@@ -140,12 +130,13 @@ def read_or_end(ctx, facts):
     if reader and not changed and reader["state"] != "earlier":
         return end(ctx)
     why = lean_reader.wanted(lean_record.get(ctx.spec, "points"), facts, ctx.settings, ctx.flags)
-    why = why or ("the code changed after the look" if changed else "")
+    why = why or (lean_reader.AFTER if changed else "")
     if not why:
         return end(ctx)
     rows = show.blocking_rows(reader["rows"]) if changed else []
     asked = {"why": why, "rows": rows, "tree": facts["tree"], "looks": 2 if changed else 1}
-    return order_reader(ctx, {**asked, "repaired": (reader or {}).get("repaired", [])}, rows)
+    before = {"repaired": [], "allowed": "", **(reader or {})}
+    return order_reader(ctx, {**asked, **{name: before[name] for name in ("repaired", "allowed")}}, rows)
 
 
 def on_reader(ctx):
@@ -163,6 +154,9 @@ def on_reader(ctx):
         taken = lean_reader.take(ctx)
         if not taken["read"] and not reader.get("again"):  # one new order
             return order_reader(ctx, {**reader, "again": True}, show.blocking_rows(reader["rows"]))
+    if not taken["read"] and lean_unread.waits(reader):
+        return lean_unread.question(ctx, taken["why"], lambda: order_reader(
+            ctx, {**reader, "again": True}, show.blocking_rows(reader["rows"])))
     if taken["read"]:
         import lean_end_who
         asked = reader["rows"] if reader["looks"] == 2 else []

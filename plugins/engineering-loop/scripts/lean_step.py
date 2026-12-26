@@ -14,6 +14,7 @@ import lean_runs
 import lean_setup
 import lean_show
 import lean_told
+import lean_unread
 import lean_wish
 import loop_paths
 import model_choice
@@ -46,6 +47,7 @@ def parser():
     step.add_argument("--git-hooks", help="before setup, a change of the card: yes or no")
     step.add_argument("--moved", action="store_true", help="the person says this project was moved here, not copied")
     step.add_argument("--wish", action="store_true", help="the person changed their wish: write the points again")
+    step.add_argument("--unread", action="store_true", help="the person says to go on though nobody read the change")
     return made
 
 
@@ -148,6 +150,8 @@ def next_step(args):
                f"`lean_step.py drop {name}`")
         return refusal(why, name)
     lean_told.owe(ctx, [line for line in back.splitlines() if not line.startswith("DO:")])
+    if args.unread:
+        lean_unread.allow(ctx)
     code, said = lean_wish.open_again(ctx) if args.wish else lean_next.advance(ctx, before)
     lean_commands.remember(repo, paths["settings"], text)  # only once they are printed
     lean_lost_place.noted(repo)
