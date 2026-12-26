@@ -11,7 +11,8 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 Version 0.4.6.
 
-The last version with changes: after it, only security mends.
+The last version with changes: after it, only security mends. The comparison in the README was measured on
+0.4.4.
 
 - The end of a small run gives the checked result first and whole, also when `gh` is not installed, not signed in, does
   not know the project's host, fails or is silent, and when the push or the pull request line is refused. Then one
