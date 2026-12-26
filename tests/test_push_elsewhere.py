@@ -2,12 +2,19 @@
 person's own branches there are pushed as ever."""
 import os
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
 from lean_walk import LeanWalk
 from test_lean_lost import Swept
+
+sys.path.insert(0, SCRIPTS)
+import gate_elsewhere  # noqa: E402
+import loop_gate  # noqa: E402
+from gate_judge_git_push import JudgeGitPush  # noqa: E402
 
 WORDS = "Push it from there"
 
@@ -118,22 +125,40 @@ class Small(Places):
                       f"git clone -q {self.repo} {new} && git -C {new} push {self.url} loop/slug",
                       f"git clone -q {self.repo} {new} && cd {new} && git push {self.url} HEAD:loop/slug"], WORDS)
 
-    def test_a_branch_or_a_folder_the_same_line_makes(self):
-        there, new, repo, url = self.clone(branch="main"), os.path.join(self.side, "new"), self.repo, self.url
-        self.refused([f"cd {there} && git checkout -q -b mine loop/slug && git push -u origin mine",
-                      f"cd {there} && git switch -c mine loop/slug && git push",
-                      f"git -C {there} branch mine loop/slug && git -C {there} push origin mine",
-                      f"cd {there} && git checkout -q loop/slug && git branch -m other && git push origin other",
-                      f"git clone -q -b loop/slug {repo} {new} && cd {new} && git push {url}",
-                      f"git clone -q {repo} {new} && cd {new} && git push {url} HEAD:x",
-                      f"cp -r {repo} {new} && cd {new} && git push", f"cp -a {repo}/. {new} && git -C {new} push",
-                      f"cp -R {there} {new} && git -C {new} push origin loop/slug",
-                      f"rsync -a {repo}/ {new}/ && cd {new} && git push -u origin HEAD",
-                      f"git -C {there} worktree add {new} loop/slug && cd {new} && git push",
-                      f"git -C {there} worktree add -b mine {new} loop/slug && git -C {new} push -u origin mine"])
-        self.refused(["git checkout -q -b new loop/slug && git push origin new",
-                      "git checkout -q -b new && git push origin new", "git branch new && git push origin new",
-                      f"mv {repo} {new} && git -C {new} push", f"ln -s {repo} {new} && git -C {new} push origin HEAD"])
+    def test_it_only_ever_adds_to_the_gates_own_judgement(self):
+        """A push of the project is judged first as ever, in the same place and with the same words; the question about
+        another copy comes after it, and takes nothing away."""
+        there, tool = self.clone(branch="main"), os.path.join(self.side, "tool")
+        self.git("init", "-q", "-b", "main", tool, repo=self.side)
+        self.git("branch", "mine", "loop/slug")
+        inner = os.path.join(self.repo, "x")
+        write(inner, "commondir", "../..\n")
+        write(inner, "gitdir", tool + "/.git\n")
+        real, asked = JudgeGitPush.push_rules, []
+
+        def noted(judge, args, where, options=(), text=""):
+            asked.append((args, where, list(options), text))
+            return real(judge, args, where, options, text)
+        heads = ("", f"git clone -q {tool} . ; ", f"rsync -a --exclude=.git {tool}/ {self.repo}/; ",
+                 "git worktree add . mine; ", "git checkout -q main; ")
+        ends = ("git push", "git push origin loop/slug", "git push origin main", "git push origin mine:loop/slug",
+                f"git -C {inner} push origin loop/slug", f"cd {inner} && git push", f"git -C {there} push",
+                "git push origin 'refs/tags/*:refs/heads/loop/*'", "git push --all origin",
+                f"git --git-dir={there}/.git --work-tree={self.repo} push origin loop/slug")
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(JudgeGitPush, "push_rules", noted):
+            for line in (head + end for head in heads for end in ends):
+                with self.subTest(line=line.replace(self.side, "SIDE").replace(self.repo, "REPO")):
+                    with mock.patch.object(gate_elsewhere, "asked_too", lambda *_: []):
+                        alone, first = self.judged(line), list(asked)
+                    asked.clear()
+                    self.assertLessEqual(set(alone), set(self.judged(line)))
+                    self.assertEqual(first, [one for one in asked if one in first])
+                    asked.clear()
+
+    def judged(self, line):
+        """Return the gate's findings for a line, asked in this process."""
+        loop_gate.known.cache_clear()
+        return loop_gate.judge(line, self.repo)
 
     def test_what_a_person_makes_in_one_line(self):
         there, new, repo = self.clone(branch="main"), os.path.join(self.side, "new"), self.repo
@@ -156,10 +181,9 @@ class Small(Places):
         lines = [f"push origin {spec}" for spec in (
             "'refs/*:refs/*'", "'refs/heads*:refs/heads*'", "'refs/heads/*:refs/heads/*'", "'*:*'",
             "'refs/heads/loop/s*:refs/heads/x*'", "loop/slug^0:refs/heads/other", "loop/slug~0:other", "loop/again",
-            "loop/again:other")]
+            "loop/again:other", "'refs/tags/*:refs/heads/loop/*'")]
+        self.git("tag", "slug", "loop/slug", repo=there)
         self.refused([f"git -C {there} {line}" for line in lines])
-        self.git("branch", "loop/again", "loop/slug")
-        self.refused([f"git {line}" for line in lines])
 
     def test_globs_over_the_persons_own_branches(self):
         there = self.clone(branch="main")
@@ -352,6 +376,9 @@ class Finished(Places):
         self.git("checkout", "-q", "-b", "mine", "loop/slug", repo=there)
         self.passes([f"git -C {there} push -u origin mine", f"cd {there} && git push -u origin mine",
                      f"git -C {there} push origin loop/slug"])
+        self.git("checkout", "-q", "loop/slug", repo=there)
+        self.passes([f"git -C {there} push", f"git -C {there} push -u origin loop/slug"])
+        self.git("checkout", "-q", "mine", repo=there)
         self.git("commit", "-q", "--allow-empty", "-m", "more", repo=there)
         self.refused([f"git -C {there} push origin mine:loop/slug"], WORDS)
 

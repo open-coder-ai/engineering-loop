@@ -83,7 +83,7 @@ HELPERS = {
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # EL-GATE-HOOKS: the unlinked-repo and PowerShell path checks of the pre-tool hook; imported by loop_gate_hook.py
-    "gate_unlinked.py", "gate_elsewhere.py", "gate_elsewhere_runs.py", "gate_elsewhere_line.py",
+    "gate_unlinked.py", "gate_elsewhere.py", "gate_elsewhere_runs.py",
     "gate_bootstrap.py",
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
     "gate_named_branch.py",

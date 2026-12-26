@@ -8,10 +8,11 @@ import os
 import interpreter
 import loop_paths
 import records_place
-from gate_base import BRANCH, git, head_branch
-from gate_elsewhere_line import Line, globbed
+from gate_base import BRANCH, OutOfTime, git, head_branch
 from gate_elsewhere_runs import FAILURES, Runs, lines
-from gate_gitrefs import HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands
+from gate_gitrefs import (
+    HEADS, bare_specs, branch_switch, push_config, push_flags, push_operands, reaches_default, subtree_push,
+)
 from gate_gitrepo import dry_run_sandbox, known
 from gate_shell import git_folder, option_pairs
 from gate_unlinked import UNLINKED_REFUSAL, link_step
@@ -41,20 +42,36 @@ def moved_to(word, args, where):
     return found
 
 
-def mapped(spec, heads):
-    """Return the (source, destination) pairs of one refspec, its glob or a lone colon written out over the branches."""
+def globbed(source, destination, refs):
+    """Return the pairs of a glob refspec that lead to a branch: git holds it against the full names of the refs, and a
+    short one is read as a branch's."""
+    before, _, after = source.partition("*")
+    found = []
+    for ref in refs:
+        name = next((name for name in (ref, HEADS.sub("", ref)) if len(name) >= len(before) + len(after)
+                     and name.startswith(before) and name.endswith(after)), None)
+        if name is None:
+            continue
+        aim = destination.replace("*", name[len(before):len(name) - len(after)], 1) if destination else ref
+        if HEADS.match(aim) or not aim.startswith("refs/"):
+            found.append((HEADS.sub("", ref), HEADS.sub("", aim)))
+    return found
+
+
+def mapped(spec, heads, refs):
+    """Return the (source, destination) pairs of one refspec, its glob or a lone colon written out over the refs."""
     source, colon, destination = spec.lstrip("+").partition(":")
     if spec.lstrip("+") in (":", "--mirror"):
         return [(head, head) for head in heads]
     if "*" in source:
-        return globbed(source, destination, heads)
+        return globbed(source, destination, refs)
     return [(HEADS.sub("", source), HEADS.sub("", destination) if colon else None)]
 
 
 def sent(args, options, where, current):
     """Return {(source, destination)} of every branch a push would send or delete; a deleted one has no source."""
-    flags, heads = push_flags(args), lines(where, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
-    specs = push_operands(args)
+    flags, refs, specs = push_flags(args), lines(where, "for-each-ref", "--format=%(refname)"), push_operands(args)
+    heads = [HEADS.sub("", ref) for ref in refs if ref.startswith("refs/heads/")]
     found = {(head, head) for head in heads} if EVERY & flags else set()
     if not specs and (EVERY | {"tags"}) & flags:  # --tags alone sends no branch
         return found
@@ -62,7 +79,7 @@ def sent(args, options, where, current):
     if "delete" in flags:
         return found | {("", HEADS.sub("", spec)) for spec in specs}
     upstream = (push_config(where, options, "push.default") or [""])[-1].lower() in ("upstream", "tracking")
-    for source, destination in (pair for spec in specs for pair in mapped(spec, heads)):
+    for source, destination in (pair for spec in specs for pair in mapped(spec, heads, refs)):
         source = current or "HEAD" if source in ("HEAD", "@") else source
         found.add((source, destination or source))
         if upstream and not destination:
@@ -76,12 +93,11 @@ def words(text, branch, run, root):
                        at=interpreter.path_word(root))
 
 
-def unlinked(on, where, start):
-    """Return the refusal every git command typed in a repo on a loop branch gets where the gate has no link, when this
-    one was typed elsewhere, else []."""
-    if not BRANCH.match(on) or os.path.realpath(where) == os.path.realpath(start or where):
-        return []
-    return [UNLINKED_REFUSAL.format(branch=clean_text(on), step=link_step()).partition("refused. ")[2]]
+def unlinked(on):
+    """Return the refusal every git command typed in a repo on a loop branch gets where the gate has no link; this one
+    was typed elsewhere. [] on any other branch."""
+    said = UNLINKED_REFUSAL.format(branch=clean_text(on), step=link_step()).partition("refused. ")[2]
+    return [said] if BRANCH.match(on) else []
 
 
 def copied(where):
@@ -94,11 +110,13 @@ def copied(where):
 
 
 def looped(runs, source, names, where, args, options):
-    """Return the refusal for a loop branch, by the names it is sent from and to, or ''."""
+    """Return the refusal for a loop branch, by the names it is sent from and to; '' when no run of it is known here,
+    None when that run is finished and exactly its commits are sent."""
     for run in (BRANCH.match(name).group(1) for name in names):
         for root in runs.made_in(run):
-            if runs.same_project(root, where, args, options, run) and not runs.finished_as(root, run, where, source):
-                return words(THERE if os.path.isdir(root) else GONE, names[0], run, root)
+            if runs.same_project(root, where, args, options, run):
+                return None if runs.finished_as(root, run, where, source) else words(
+                    THERE if os.path.isdir(root) else GONE, names[0], run, root)
     return ""
 
 
@@ -112,14 +130,40 @@ def carried_found(where, sources, runs=None):
         return []
 
 
-def push_found(args, options, where, start, at=None, line=None):
+def asked_too(judge, word, args, folder, target, options, text):
+    """Return what this look adds to the gate's own judgement of a git command, which was made before and found nothing:
+    [] or refusals, never a pass. A push is asked about where git sends it from, also when that is another folder than
+    the one the command acts on; so is the push a `git subtree push` ends in, onto a loop branch or the default one."""
+    try:
+        if word in ("checkout", "switch") and not known(target):
+            here = os.path.realpath(target)
+            judge.moved[here] = moved_to(word, args, target) or judge.moved.get(here)
+        split = subtree_push(word, args)
+        if split and not (BRANCH.match(HEADS.sub("", split[1].partition(":")[2]))
+                          or reaches_default(split, None, target, options)):
+            return []  # a history split off for another branch is the person's own
+        found = judge.push_rules(split, target, options, text) if split else []
+        for place in pushed_places(folder, target, options) if split or word == "push" else ():
+            if not known(place):
+                at = judge.moved.get(os.path.realpath(place))
+                found += push_found(split or args, options, place, judge.start, at)
+            elif os.path.realpath(place) != os.path.realpath(target):
+                found += judge.push_rules(split or args, place, options, text)
+        return found
+    except OutOfTime:
+        raise
+    except (Exception, SystemExit):  # noqa: BLE001 - whatever goes wrong here, the judgement made before stands
+        return []
+
+
+def push_found(args, options, where, start, at=None):
     """Return the refusals for a push in a repo without a link: a run's branch belongs to the project it was made in;
     a loop branch nobody here knows is judged as a git call typed in that repo is. What can't be read refuses a loop
-    branch and lets any other pass. `at`: the branch the same line moved to; `line`: what it made before."""
-    if dry_run_sandbox(where) is not None:
-        return []
-    on, line = head_branch(where), line or Line()
-    pairs = sorted(line.pairs(where, sorted(sent(args, options, where, at or on or None))))
+    branch and lets any other pass. `at`: the branch the same line moved to."""
+    on = head_branch(where)
+    if dry_run_sandbox(where) is not None or BRANCH.match(on) and os.path.realpath(where) == os.path.realpath(start):
+        return []  # typed in a repo on a loop branch: the hook refuses every git command there (gate_unlinked)
+    pairs = sorted(sent(args, options, where, at or on or None))
     runs, why, lost, found, rest = None, "", None, [], []
     try:
         runs = Runs()
@@ -136,7 +180,9 @@ def push_found(args, options, where, start, at=None, line=None):
                     else UNTOLD.format(branch=clean_text(names[0]), why=why)
         except FAILURES as error:
             said = UNTOLD.format(branch=clean_text(names[0]), why=clean_text(str(error) or type(error).__name__))
-        found += [said] if said else unlinked(on, where, start) if names and not found else []
+        if said is None:  # what a finished run has on its branch, commit by commit
+            continue
+        found += [said] if said else unlinked(on) if names and not found else []
         rest += [source] if source and not said else []
     return list(dict.fromkeys(found + (carried_found(where, rest, runs) if runs else [])))
 

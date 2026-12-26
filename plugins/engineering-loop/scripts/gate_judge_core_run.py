@@ -104,7 +104,6 @@ class JudgeCoreRun:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
             else:
-                self.line.program(tokens, folder)
                 hidden = gate_wrappers.hidden(tokens, program_name, command, folder)
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,

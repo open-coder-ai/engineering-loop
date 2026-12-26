@@ -11,6 +11,7 @@ import lean_record
 import loop_paths
 import records_place
 from gate_base import BRANCH, CannotCheck, git
+from gate_gitrefs import HEADS
 from gate_gitrepo import default_names, pushed_to
 from gate_rules_lean import asked
 from gate_rules_lean_carried import finished, listed
@@ -139,8 +140,9 @@ class Runs:
 
 def tips(where, sources):
     """Return {source: its commit} of what a push sends, for those that are there."""
-    heads = dict(line.split(" ", 1) for line in lines(where, "for-each-ref", "--format=%(refname:lstrip=2) "
-                                                      "%(objectname)", "refs/heads"))
+    rows = [line.split(" ") for line in lines(
+        where, "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)")]
+    heads = {HEADS.sub("", name): commit[-1] for name, *commit in rows}  # what an annotated tag names comes last
     found = {}
     for source in dict.fromkeys(sources):
         commit = [heads[source]] if source in heads else lines(

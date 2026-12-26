@@ -14,7 +14,7 @@ import os
 import re
 import shlex
 from gate_base import (
-    ALIAS_DEPTH, BARE_REFUSAL, BRACES, EVAL_WORD, EXPANSION, GIT_VALUE_FLAGS, HOOKS_REFUSAL, loop_branch, LOOP_PREFIX,
+    ALIAS_DEPTH, BARE_REFUSAL, BRACES, EVAL_WORD, EXPANSION, GIT_VALUE_FLAGS, HOOKS_REFUSAL, loop_branch,
     secret_refusal, UNREADABLE,
 )
 from gate_shell import git_folder, option_pairs, subcommand, words, words_after_a_built_subcommand
@@ -26,9 +26,7 @@ from gate_gitconfig import (
 from gate_gitrepo import (
     alias_of, commit_subject, index_only, item_branch_known, judges_config, known, refusable, remote_names, sweep,
 )
-from gate_gitrefs import (
-    commit_event, fetched_onto, foreign_tree, reaches_default, reads_head, rewritten_ref, subtree_push,
-)
+from gate_gitrefs import commit_event, fetched_onto, foreign_tree, reads_head, rewritten_ref
 from gate_judge_git_names import (
     CONFIG_ENV_REFUSAL, CONFIG_IFS_REFUSAL, CONFIG_SCOPE_ENV, CONFIG_UNREAD_REFUSAL, FETCH_CONFIG,
     FETCH_CONFIG_REFUSAL, forged_fetch, NOT_RESOLVED_REFUSAL, PUSH_CONFIG, PUSH_CONFIG_REFUSAL, SETTINGS_REFUSAL,
@@ -142,9 +140,6 @@ class JudgeGitRules:
             wire = gate_has_project.load("gate_project_wire")
             found += wire.git_found(sent or word, args, options, where, self.project, self.switched,
                                                  builtins, lambda parsed: gate_trust.other_file(parsed, where))
-        if resolved:
-            self.line.git(word, args, where, folder, self.switched.get(os.path.realpath(where))
-                          or self.moved.get(os.path.realpath(where)))
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
@@ -167,10 +162,7 @@ class JudgeGitRules:
                 found.append(FETCH_CONFIG_REFUSAL)
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
-        elif word in ("checkout", "switch"):
-            self.moved[os.path.realpath(where)] = gate_elsewhere.moved_to(word, args, where) or self.moved.get(
-                os.path.realpath(where))
-        if not known(where) and judges_config(where):  # an item session: what git -c runs is judged in every repo
+        elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
             found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
@@ -183,17 +175,14 @@ class JudgeGitRules:
             found.append(f"{UNREADABLE} (a push of HEAD, or with no refspec, follows git worktree add and a cd in the "
                          "same command: the gate cannot tell which branch is sent. Push in its own command and name "
                          "the branch).")
-        split = subtree_push(word, args)
-        for place in gate_elsewhere.pushed_places(folder, target, options) if resolved and (
-                split or word == "push") else ():
-            if not split or LOOP_PREFIX.match(split[1].partition(":")[2]) or reaches_default(
-                    split, None, place, options):  # a history split off for another branch is the person's own
-                found += self.push_rules(split or args, place, options, text)
         if word == "push" and resolved:
+            found += self.push_rules(args, target, options, text)
             if self.worktree and not known(target) and known(self.worktree[0]):
                 # the folder is the worktree this command adds: it does not exist yet, so judge the push as one of the
                 # repo it was added to (a push of main from a worktree lands on the remote's main all the same)
                 found += self.push_rules(args, self.worktree[0], options, text)
+        if resolved and not found:  # a second question beside the judgement above: it only ever adds a refusal
+            found += gate_elsewhere.asked_too(self, word, args, folder, target, options, text)
         if resolved:
             found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
             found += self.records_inside(word, args, target)
