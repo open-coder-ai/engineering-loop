@@ -80,6 +80,14 @@ class MeasuredText(unittest.TestCase):
         self.assertIn("1 led by the driver (2030-01-01) and 2 led by an agent (2030-01-02)",
                       packaging.runs_paragraph(fake))
 
+    def test_each_number_of_runs_written_by_hand_is_the_number_in_runs_json(self):
+        runs = load_runs()
+        for path, said in (("docs/overview.md", r"live runs with Claude Code \((\d+), listed"),
+                           ("docs/getting-started.md", r"lists (\d+) live dry runs"),
+                           ("docs/dry-runs.md", r"of the (\d+) runs")):
+            with self.subTest(path):
+                self.assertEqual(re.findall(said, read(path)), [str(len(runs))])
+
     def test_one_figure_changed_by_hand_inside_the_markers_fails_check(self):
         readme = read("docs/overview.md")
         self.assertIn("8 of the 28 ended pass", readme)

@@ -7,7 +7,7 @@ Three routes. A dry run is the safest. Install first: [Installation](installatio
 | --- | --- | --- |
 | One small task | `/engineering-loop:run <request or #issue>` | A `loop/` branch and a pull request |
 | Dry run | `/engineering-loop:dry-run` | No |
-| A whole project | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
+| A whole project (experimental) | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
 
 ## Quick start
 
