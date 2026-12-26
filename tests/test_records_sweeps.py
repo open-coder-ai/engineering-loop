@@ -13,6 +13,7 @@ from test_lean_lost import MIRROR, SWEEPS
 
 sys.path.insert(0, SCRIPTS)
 import records_witness  # noqa: E402
+import records_witness_files  # noqa: E402
 import verify_record_table  # noqa: E402
 
 TRUSTED = ("single/top/tests-lock.json", "single/top/.run/run-log.jsonl", "release-1/approval.json",
@@ -76,7 +77,7 @@ class Sweeps(FullInside):
         self.assertEqual(commit, self.git("rev-parse", "HEAD", repo=self.specs))
         self.assertEqual(swept != kept or gone, "were put back" in said, said)
         for name in kept:
-            if swept.get(name) != kept[name] and os.path.basename(name) in records_witness.TRUSTED:
+            if swept.get(name) != kept[name] and os.path.basename(name) in records_witness_files.TRUSTED:
                 self.assertIn(os.path.basename(name), said)
         if "single/top/tests-lock.json" in kept:
             tests = json.loads(kept["single/top/tests-lock.json"])["tasks"]["T01"]["files"]
