@@ -3,6 +3,7 @@
 A script that reads a settings file and writes a report names both. Its report is the only thing it writes, which
 can be told only for a script that does nothing but read, format and write through open()."""
 import ast
+import builtins
 
 import gate_judge_specs_code as code
 
@@ -54,8 +55,14 @@ def written(tree):
                 found.append(name)
         elif not (isinstance(node.func, ast.Attribute) and node.func.attr in METHODS):
             return None
-    for node in ast.walk(tree):  # open, or a name of the list, under another name writes unseen
-        if isinstance(node, ast.Name) and node.id in NAMES and (
-                not isinstance(node.ctx, ast.Load) or node.id == "open" and node not in called):
+    chained = {node.value for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    for node in ast.walk(tree):  # a function handed on, or one under another name, is called unseen
+        if isinstance(node, ast.Attribute) and node not in called and node not in chained:
+            return None
+        if not isinstance(node, ast.Name):
+            continue
+        if node.id in NAMES and (not isinstance(node.ctx, ast.Load) or node.id == "open" and node not in called):
+            return None
+        if node.id not in NAMES and (node.id.startswith("__") or hasattr(builtins, node.id)):
             return None
     return found

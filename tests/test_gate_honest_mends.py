@@ -53,6 +53,8 @@ REFUSED = (
     "env | grep -c x > n; CLAUDECODE= sh",
     "python3 - <<'EOF'\np = '~/.claude/settings.json'\nimport os\nopen(os.path.expanduser(p), 'w').write('{}')\nEOF",
     "python3 - <<'EOF'\nimport os\no = open\no(os.path.expanduser('~/.claude/settings.json'), 'w')\nEOF",
+    "python3 - <<'EOF'\nimport os\nsorted([os.path.expanduser('~/.claude/settings.json')], key=os.remove)\nEOF",
+    "python3 - <<'EOF'\nimport os\nmin([\"open(os.path.expanduser('~/.claude/settings.json'), 'w')\"], key=exec)\nEOF",
 )
 
 
