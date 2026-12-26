@@ -47,6 +47,7 @@
     "- Under a point name only tests that fail without your change (or such a test of what works already);",
     "  others go on the `Also:` line by their file.",
     "- Give each point a test of its own, and name a test by its title as the runner prints it.",
+    "  A Python one in a class: `file::Class::test_a`, or with dots as unittest prints it, `file::Class.test_a`.",
     "- Never change an old test to make it pass. Only when a point itself asks for other behaviour;",
     "  then name that test after changes: or removes: in the file below.",
     "- Run only the tests near your change, never every test: the program runs them all. __SECONDS__ seconds a run at most.",

@@ -6,8 +6,9 @@ import lean_facts_hollow as hollow
 import lean_facts_red as red
 import lean_kinds as kinds
 from lean_facts_sheet import listed, read_points, read_shown, read_touched  # noqa: F401  (read here)
-from lean_facts_titles import ABSENT, UNCHANGED, fits, matches, parts
+from lean_facts_titles import ABSENT, UNCHANGED, fits, matches, parts, several
 
+SEVERAL = "it names more than one test: write it as file::Class::name"
 LITTLE = "shown, but it checks little: no assertion in it uses a result of the change"
 TOOLS = {".go": "go", ".rs": "cargo"}  # their results name no file of the kind
 CUTS = 6  # how often what cannot load without the change is taken out of a test file, to run the rest of it
@@ -68,6 +69,7 @@ class Evidence:
         if self.of_unread(name):
             return name in self.unread.guards
         now = self.found(self.now, name)
+        now = [] if several(name, now) else now
         was = self.found(self.before.of(file), name) if now else []
         return bool(was) and all(result["status"] == "pass" for result in [*now, *was])
 
@@ -87,6 +89,8 @@ class Evidence:
             return f"{name}: {ABSENT}"
         if old == source and not self.beside(file):
             return f"{name}: {UNCHANGED}"
+        if several(name, results):
+            return f"{name}: {SEVERAL}"
         if not results:
             return f"{name}: no such test ran" + (f" ({self.now.silent()})" if self.now.silent() else "")
         if state := next((result["status"] for result in results if result["status"] != "pass"), ""):
