@@ -78,6 +78,10 @@ def same_model(wanted, session):
     return bare(wanted) == bare(session)
 
 
+PLAN_FIRST_FOR = {"public", "data", "security"}  # what others build on, stored data, security
+PLAN_FIRST = " To plan it first, ask for --full."
+
+
 def settings_write(settings):
     """Return the write group's model on the settings file's Models line, or None when it names none."""
     if not settings or not os.path.isfile(settings):
@@ -97,11 +101,16 @@ def named_model(settings, flags):
     return name
 
 
+def areas_of(touches):
+    """Return the areas a task is said to touch."""
+    said = [touches] if isinstance(touches, str) else list(touches or ())
+    return [one.strip() for item in said for one in item.split(",") if one.strip().lower() not in ("", "none")]
+
+
 def not_small(points, files, touches):
     """Return why the task is not small, in plain words, or ''."""
     most = table()["small"]
-    said = [touches] if isinstance(touches, str) else list(touches or ())
-    areas = [one.strip() for item in said for one in item.split(",") if one.strip().lower() not in ("", "none")]
+    areas = areas_of(touches)
     count = len({one.strip() for one in files or () if one.strip()})
     if areas:
         return " and ".join(dict.fromkeys(TOUCHES.get(one, "it touches " + one) for one in areas))
@@ -126,6 +135,8 @@ def choose(points, files, touches, settings, flags, session_model, client_name=N
         why = f"{size}: this session builds it itself."
     else:
         why = f"{size}: a helper on the model {model} builds it."
+    if PLAN_FIRST_FOR.intersection(areas_of(touches)):
+        why += PLAN_FIRST  # it tells and does not stop
     return {"small": small, "model": model, "who": who, "why": why}
 
 

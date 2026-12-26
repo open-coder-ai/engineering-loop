@@ -90,6 +90,19 @@ class Size(unittest.TestCase):
         self.assertNotIn("\n", choose(files=7)["why"])
 
 
+    def test_shared_stored_or_secure_work_is_told_how_to_be_planned_first(self):
+        for area in ("public", "data", "security", "package, security"):
+            for given in ({"touches": area}, {"touches": area, "flags": {"model_write": "opus"}},
+                          {"touches": area, "files": 1, "session": OTHER}):
+                with self.subTest(area, given=given):
+                    got = choose(**given)
+                    self.assertTrue(got["why"].endswith(" To plan it first, ask for --full."), got)
+                    self.assertNotIn("\n", got["why"])
+        for given in ({}, {"files": 7}, {"points": 9}, {"files": 0}, {"touches": "none"}, {"touches": "package"}):
+            with self.subTest(given=given):
+                self.assertNotIn("--full", choose(**given)["why"])
+
+
 class Model(Folder):
     def settings(self, models):
         return write(self.root, "config.md", f"- Models: {models}\n")
