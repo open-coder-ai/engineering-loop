@@ -102,6 +102,20 @@ class Told(Walked):
         self.assertEqual(self.shown, [])
         return out
 
+    def test_a_second_wish_in_one_project_gets_the_lines_of_its_own_run(self):
+        out = self.to_build()
+        self.build(out)
+        self.finish(self.step(next_line(out)))
+        out = self.step(self.first(name="again"))
+        self.put(named(out, "points.md"), "Request:\nMake slugify drop the commas. Thanks!\n"
+                 "P1: Make slugify drop the commas.\nFiles: slug.py, tests/test_slug.py\nTouches: none\nAssumed: none\n")
+        self.gate("ls")
+        out = self.step(next_line(out))
+        self.gate("ls")
+        self.assertEqual(len(self.shown), 2, self.shown)  # once for each run
+        self.assertRegex(self.shown[1], r"\AEngineering loop:\n- Your 1 commit on loop/slug is not in this run's branch "
+                                        r"loop/again\.\n- Branch: `loop/again`; .*\n- Tests: .*\n- My notes: .*\n")
+
     WHOLE = (r"\AEngineering loop:\n- Your 1 commit on loop/first is not in this run's branch loop/slug\.\n- Branch: .*\n"
              r"- Tests: .*\n- My notes: .*\n- .*builds it.*\n- To change this: .*")
 
