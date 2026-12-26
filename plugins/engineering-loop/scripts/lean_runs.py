@@ -122,7 +122,7 @@ def open_runs(repo):
 def pull_of(repo, spec):
     """Return (the words for the run's open pull request or "", whether gh could say)."""
     name, held = run_name(spec), record(spec, "pr") or {}
-    if not git(repo, "remote").strip():
+    if not lean_open.has_origin(repo):
         return "", True
     try:
         pull = lean_end_git.open_pull(SimpleNamespace(repo=repo, branch=f"loop/{name}"))

@@ -15,12 +15,12 @@ def is_in(repo, commit, ref):
 
 def ref_of(repo, default):
     """Return the default branch as origin has it, or the local one without a remote."""
-    return f"origin/{default}" if git(repo, "remote").strip() else default
+    return f"origin/{default}" if lean_open.has_origin(repo) else default
 
 
 def on_origin(repo, branch):
     """Return the commit origin's branch of this name is at, fetched, or "" when there is none or it cannot be asked."""
-    if not git(repo, "remote").strip():
+    if not lean_open.has_origin(repo):
         return ""
     ctx, named = SimpleNamespace(repo=repo), f"refs/heads/{branch}"
     try:

@@ -30,6 +30,11 @@ class Refused(Exception):
     """A run may not open or go on; the words say why (exit 1)."""
 
 
+def has_origin(repo):
+    """Say whether there is a remote named origin; a remote of another name is none of the run's."""
+    return "origin" in git(repo, "remote").split()
+
+
 def shown(*parts):
     """Return a path as printed: forward slashes."""
     return os.path.join(*parts).replace("\\", "/")
@@ -96,7 +101,7 @@ def make_branch(repo, name, default, fresh=False):
         git(repo, "checkout", "-q", branch)
         return
     start = default
-    if git(repo, "remote").strip():
+    if has_origin(repo):
         git(repo, "fetch", "-q", "origin", default)
         start = f"origin/{default}"
         if not fresh and git(repo, "ls-remote", "origin", f"refs/heads/{branch}", check=False):
@@ -171,7 +176,7 @@ def check_settings_lines(path):
 
 def base_of(repo, default):
     """Return the commit the run's branch left the default branch at."""
-    return git(repo, "merge-base", "HEAD", f"origin/{default}" if git(repo, "remote").strip() else default).strip()
+    return git(repo, "merge-base", "HEAD", f"origin/{default}" if has_origin(repo) else default).strip()
 
 
 def keep_flags(spec, given):
