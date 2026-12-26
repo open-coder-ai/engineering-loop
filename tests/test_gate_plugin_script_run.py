@@ -117,7 +117,8 @@ class WrittenTextThatNamesTheVariable(PluginBase):
     def test_letters_of_a_folders_name_are_no_code(self):
         for folder in ("/home/alexqx", "/home/qxcfa/x", "/home/qx/x", "/home/my-qx", "C:/Users/tmpqxcfcaf_/x",
                        "/home/my__project", "/tmp/tmp__abcde", "/tmp/tmpab__", "/tmp/a__/x", "/home/__notes",
-                       "/home/fish/x", "/tmp/tmp_sh", "/tmp/tmpabcdefsh", "/home/finish/refresh", "/data/50%xl"):
+                       "/home/fish/x", "/tmp/tmp_sh", "/tmp/tmpabcdefsh", "/home/finish/refresh", "/data/50%xl",
+                       "/home/my_env", "/home/myenv/x", "/srv/venv", "/tmp/tmp_env"):
             self.assertFalse(self.refused(self.written("x = 1", folder)), folder)
         for line in ("print('push and publish')", "print('%x bytes' % 2)", "print('a fish, a crash')",
                      "x = 'C:/work/my__'", "x = open('/work/a__/b')"):
@@ -130,7 +131,8 @@ class WrittenTextThatNamesTheVariable(PluginBase):
                      "x = '__' + 'import' + '__'", 'x = "__" "import" "__"', "x = 'import__'", "x = '__'",
                      "x = getattr(m, '__imp' + 'ort__')", "x = vars()['__builtins__']",
                      "x = 'sh -c ls'", "x = '/opt/x/sh'", "x = 'run.sh'", "x = '/opt/x/ba' + 'sh'",
-                     "x = ['fish', '-c']",
+                     "x = ['fish', '-c']", "x = 'env ls'", "x = '/opt/x/env'", "x = 'printenv'", "x = 'genv -i ls'",
+                     "x = 'direnv exec . ls'", "x = '$_ENV[a]'", "x = '/work/.env'",
                      "x = 'fish -c ls'", *(f"x = '{shell} -c ls'" for shell in (
                          "bash", "dash", "ash", "zsh", "ksh", "mksh", "csh", "tcsh", "pwsh", "rbash", "ssh"))):
             self.assertTrue(self.refused(self.written(line)), line)

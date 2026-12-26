@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import unittest
 
 from helpers import SCRIPTS
 from test_gate_bootstrap import Case
@@ -14,6 +15,32 @@ import gate_step_env  # noqa: E402
 from helpers import person_only  # noqa: E402
 
 PLUGIN_GATE = os.path.join(SCRIPTS, "loop_gate.py")
+
+
+class NotesAreNoCommand(unittest.TestCase):
+    """Text a here-document only puts into a Markdown note is not read as commands; what a shell would run is."""
+
+    PROSE = "A folder whose name ends in \"env\" - and a line that says env -i or unset CLAUDECODE - is prose."
+    NOTE = "cat > notes.md <<'EOF'\n" + PROSE + "\nEOF"
+
+    def test_a_note_passes(self):
+        for command in (self.NOTE, "cat >> docs/NOTES.md <<\"END\"\n" + self.PROSE + "\nEND",
+                        "cat <<'EOF' > notes.md\n" + self.PROSE + "\nEOF",
+                        "mkdir -p docs && cat > docs/a.md <<'EOF'\n" + self.PROSE + "\nEOF\nwc -l docs/a.md",
+                        self.NOTE + "\ngit add notes.md && git status"):
+            with self.subTest(command=command):
+                self.assertEqual(gate_step_env.clearing(command), [], command)
+
+    def test_what_a_shell_would_run_is_still_judged(self):
+        body = "\nunset CLAUDECODE\nEOF"
+        for command in ("bash <<'EOF'" + body, "cat <<'EOF' | sh" + body, "cat > run.sh <<'EOF'" + body + "\nsh run.sh",
+                        "cat > notes.md <<'EOF'" + body + "\nsh notes.md", "cat > notes.md <<'EOF'" + body + "\n. ./notes.md",
+                        "cat > notes.md <<EOF\n$(unset CLAUDECODE)\nEOF", "cat > a.md <<'EOF'\nx\nEOF\nunset CLAUDECODE",
+                        "cat > a.md <<'EOF' && unset CLAUDECODE\nx\nEOF", "echo 'cat > a.md <<'\\''EOF'\\''\n'" + body,
+                        "echo \"\ncat > a.md <<'EOF'\n\"" + body, "cat > $F.md <<'EOF'" + body + "\nsh $F.md",
+                        "cat > notes.md <<'EOF'\nx\n EOF\nunset CLAUDECODE"):
+            with self.subTest(command=command):
+                self.assertTrue(gate_step_env.clearing(command), command)
 
 
 class EnvOptionsAreRead(Case):

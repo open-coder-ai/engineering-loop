@@ -17,6 +17,7 @@ import os
 import re
 
 import loop_paths
+from gate_heredoc import without_notes
 import person_step
 from gate_reads_forms import without_patterns
 
@@ -223,7 +224,7 @@ def clearing(command):
     CHOCK_AGENT_COMMIT), whatever the command runs (owner decision, 2026-12-17): a wrapper script, a link or a copy of
     a step, xargs and `env -i git commit` (which hides the agent from the loop's git hooks) are no way round it, and
     no correct agent command clears the markers. In a shell -c or `script -c` string too. A text reading."""
-    text = command = without_patterns(command or "")
+    text = command = without_patterns(without_notes(command or ""))
     set_marker, named = MARKER_SET.search(text), re.search(_M, text)
     found = chained(CLEARING, text) or set_marker and set_marker.group(0)
     if not found and named and (PIPED_IN.search(text) or chained(CODE_NAMING, text) is not None):

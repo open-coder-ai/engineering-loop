@@ -1,4 +1,6 @@
 """Find the heredocs of a shell command as bash does: outside quotes and comments, the delimiter the whole word."""
+import re
+
 from gate_base import tick
 from gate_once import once
 from gate_shell_quotes import brace_end, case_opens, case_step, is_sum, opens
@@ -168,3 +170,38 @@ def found_heredocs(text, marks=None):
             continue
         index += 1
     return found
+
+
+# a line that only puts a here-document with a quoted end word into a Markdown note, after a cd or mkdir at most
+NOTE_OPEN = re.compile(
+    r"""(?:(?:cd|mkdir)[ \t][^;&|<>'"`$\\(){}]*&&[ \t]*)?cat[ \t]*"""
+    r"""(?:>>?[ \t]*[\w./~-]+\.md[ \t]*<<(?P<tabs>-?)[ \t]*(?P<q>['"])(?P<end>\w+)(?P=q)"""
+    r"""|<<(?P<tabs2>-?)[ \t]*(?P<q2>['"])(?P<end2>\w+)(?P=q2)[ \t]*>>?[ \t]*[\w./~-]+\.md)[ \t]*""")
+# what may stand on the other lines without a note's text ever being run
+BESIDE = re.compile(r"(?:cd|mkdir|cat|echo|printf|ls|head|tail|wc|grep|true|test"
+                    r"|git[ \t]+(?:add|status|diff|log|commit))(?![\w.-])")
+
+
+def without_notes(command):
+    """Return the command without the body of each here-document that is only written to a Markdown note, where no
+    other line could run it; else the command as it is."""
+    lines, kept, others, at = command.split("\n"), [], [], 0
+    while at < len(lines):
+        found = NOTE_OPEN.fullmatch(lines[at])
+        kept.append(lines[at])
+        at += 1
+        if not found or any(mark in line for line in others for mark in "'\"`\\<"):
+            others.append(kept[-1])
+            continue
+        tabs, end = found["tabs"] or found["tabs2"], found["end"] or found["end2"]
+        close = next((i for i in range(at, len(lines)) if (lines[i].lstrip("\t") if tabs else lines[i]) == end), None)
+        if close is None:
+            return command
+        at = close + 1
+    if len(kept) == len(lines):
+        return command
+    for part in (part.strip() for line in others for part in re.split(r"[;&|]", line)):
+        if part and not BESIDE.match(part) or "$(" in part or "`" in part:
+            return command
+    return "\n".join(kept)
+
