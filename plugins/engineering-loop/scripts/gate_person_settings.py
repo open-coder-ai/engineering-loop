@@ -11,6 +11,8 @@ FILES = (".claude/settings.json", ".claude/settings.local.json", ".claude.json")
 CONFIG_FILES = ("settings.json", "settings.local.json", ".claude.json")  # below the folder CLAUDE_CONFIG_DIR names
 REFUSAL = ("{name} is not changed by an agent ({how}): the person's own agent settings can switch hooks and plugins "
            "off; a person changes them.")
+COPIES = re.compile(r"\b(?:copytree|unpack_archive)\s*\([^,]*,(?P<into>.*)|\bextractall\s*\((?P<all>.*)", re.S)
+QUOTED = re.compile(r"""['"]([^'"\n]+)['"]""")  # a copy's destination is read from these, never the source
 REMOVES = re.compile(r"rmtree|remove_tree|rm_r|\b(?:rename|move|replace|rm|rmdir)(?:Sync)?\s*\(|Deno\.remove")
 RUNS = ("-exec", "-execdir", "-ok", "-okdir")
 NAMES, PATHS = ("-name", "-iname"), ("-path", "-ipath", "-wholename", "-iwholename")
@@ -94,11 +96,12 @@ def swept(args, start, name):
         word in RUNS and not reads_only(os.path.basename(args[at + 1]), args[at + 2:])
         for at, word in enumerate(args[:-1]))
     kinds = [args[at + 1] for at, word in enumerate(args[:-1]) if word == "-type"]
-    if not rest or not runs and ("-delete" not in args or "-empty" in args or "d" in kinds):
+    either = {"-o", "-or"} & set(args)
+    if not rest or not runs and ("-delete" not in args or "-empty" in args and not either or "d" in kinds):
         return False
     wanted = [(word in NAMES, args[at + 1].lower(), at and args[at - 1] in ("!", "-not"))
               for at, word in enumerate(args[:-1]) if word in NAMES + PATHS]
-    parts, either = rest.split(os.sep), {"-o", "-or"} & set(args)
+    parts = rest.split(os.sep)
     for count in range(1 if runs else len(parts), len(parts) + 1):
         path = os.path.join(start, *parts[:count]).lower().replace(os.sep, "/")
         fits = [fnmatch.fnmatchcase(os.path.basename(path) if only else path, pattern if only or pattern.startswith("/")
@@ -108,13 +111,22 @@ def swept(args, start, name):
     return False
 
 
+def starts(args):
+    """Return the folders a find starts at: after -H, -L, -P, -D and -O, up to the first expression word; else "."."""
+    at = 0
+    while at < len(args) and re.fullmatch(r"-[HLP]|-D|-O\d*", args[at]):
+        at += 2 if args[at] == "-D" else 1
+    end = next((index for index in range(at, len(args)) if args[index][:1] in ("-", "!", "(")), len(args))
+    return args[at:end] or ["."]
+
+
 def folder_refusal(program, args, folder, start):
     """Return the refusal for a command that takes away or replaces the folder these files lie in, or lands a file or a
     copied tree on one of them; from a repository the loop judges, else []."""
     from gate_gitrepo import operands
     target = None
     if program == "find":
-        given = args[:next((at for at, word in enumerate(args) if word[:1] in ("-", "!", "(")), len(args))]
+        given = starts(args)
     elif program == "rm":
         given = operands(args)
     else:
@@ -136,10 +148,12 @@ def code_refusal(text, literals, folder, how, start):
     """Return the refusal for an interpreter's code that writes one of them, or that removes or moves and names the very
     folder they lie in."""
     from gate_trust import folded
-    if not REMOVES.search(text):
+    copied = [found["into"] or found["all"] for found in COPIES.finditer(text)]
+    if not REMOVES.search(text) and not copied:
         return written(literals, folder, how, start)
+    into = literals if REMOVES.search(text) else [word for rest in copied for word in QUOTED.findall(rest)]
     home = os.path.realpath(os.path.expanduser("~"))
     held = {folded(os.path.dirname(name)): name for name in files() if os.path.dirname(name) != home}
-    named = (folded(os.path.realpath(os.path.join(folder, os.path.expanduser(word)))) for word in literals)
+    named = (folded(os.path.realpath(os.path.join(folder, os.path.expanduser(word)))) for word in into)
     return next((said(held[place], how, folder, start) for place in named if place in held), []) \
         or written(literals, folder, how, start)

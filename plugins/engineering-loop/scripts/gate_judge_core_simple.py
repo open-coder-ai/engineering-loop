@@ -7,6 +7,7 @@ import gate_launchers
 import gate_names
 import gate_options
 import gate_outbound
+import gate_named_targets
 import gate_person_settings
 import gate_program_writes
 import gate_programtext
@@ -102,6 +103,7 @@ class JudgeCoreSimple:
         if words is not None and not (silent or reach) and depth < SCRIPT_DEPTH:  # its text writes as `>` would
             for target in gate_program_writes.write_targets(program, words, source, handed):
                 reach += self.run(f": > {shlex.quote(target)}", folder, depth + 1, hops)
+        reach += gate_named_targets.refusal(program_name(tokens[0]), tokens[1:], folder, self.start)
         return list(dict.fromkeys(reach + inner + self.simple_rules(tokens, folder, text, depth, hops, source)))
 
     def renamed(self, word, reader, source):

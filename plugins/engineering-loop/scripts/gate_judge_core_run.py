@@ -2,6 +2,7 @@
 import gate_commands
 import gate_folders
 import gate_layout2
+import gate_named_targets
 import gate_lines
 import gate_push
 import gate_records
@@ -69,6 +70,7 @@ class JudgeCoreRun:
                 found += gate_layout2.carried_findings(tokens, folder, command, gate_folders.known_specs())
             if tokens[0] == CARRIED:
                 found += gate_layout2.carried_findings(tokens[1:], folder, command, gate_folders.known_specs())
+                found += gate_named_targets.carried(tokens[1:], folder, self.start, command)
             elif tokens[0] in ("cd", "pushd"):
                 self.lost = True
             elif tokens[0] == UNPARSED:
