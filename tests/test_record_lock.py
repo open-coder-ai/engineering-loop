@@ -1,6 +1,8 @@
-"""loop_paths.exclusive: a held lock is never taken over, and a release never removes someone else's lock."""
+"""loop_paths.exclusive: a live holder's lock is never taken over, a dead one's is once stale, and a release never
+removes someone else's lock."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -11,6 +13,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import loop_paths_lock  # noqa: E402
 
 
 class RecordLock(unittest.TestCase):
@@ -49,6 +52,44 @@ class RecordLock(unittest.TestCase):
         self.assertFalse(os.path.exists(self.lock))
         with open(self.record, encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), {"A": 1})
+
+    def left_by(self, pid, age):
+        """Leave a record lock as a holder with this process number would, last refreshed `age` seconds ago."""
+        with open(self.lock, "w", encoding="utf-8") as handle:
+            handle.write(f"left-behind {pid}")
+        old = time.time() - age
+        os.utime(self.lock, (old, old))
+
+    def dead(self):
+        """Return the process number of a process that has ended."""
+        done = subprocess.Popen([sys.executable, "-c", "pass"])
+        done.wait()
+        return done.pid
+
+    def test_a_dead_holders_stale_lock_is_taken_over(self):
+        self.left_by(self.dead(), 600)
+        self.add("B")
+        self.assertFalse(os.path.exists(self.lock))
+        with open(self.record, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle), {"B": 1})
+
+    def test_a_lock_just_left_or_held_by_a_running_process_stays(self):
+        for pid, age in ((self.dead(), 0), (os.getpid(), 600)):
+            self.left_by(pid, age)
+            with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+                self.add("B")
+            self.assertTrue(os.path.exists(self.lock))
+
+    def test_a_held_lock_names_its_process_and_is_refreshed(self):
+        with mock.patch.object(loop_paths_lock, "LOCK_BEAT", 0.02), \
+                loop_paths.exclusive(self.home, "the test record"):
+            with open(self.lock, encoding="utf-8") as handle:
+                self.assertEqual(handle.read().split(" ")[1], str(os.getpid()))
+            os.utime(self.lock, (0, 0))
+            until = time.monotonic() + 5
+            while not os.stat(self.lock).st_mtime and time.monotonic() < until:
+                time.sleep(0.02)
+            self.assertGreater(os.stat(self.lock).st_mtime, 0)
 
     def test_the_wait_message_names_the_lock_file_the_record_and_the_remedy(self):
         with open(self.lock, "w", encoding="utf-8") as handle:

@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 import uuid
@@ -55,6 +56,7 @@ from loop_paths_snapfiles import (
 import loop_paths_restore as restore
 import loop_paths_keep as keep
 from loop_paths_lock import LOCK, LOCK_BEAT, LOCK_STALE, LOCK_TRIES, Held, locked, unlock  # noqa: F401
+from loop_paths_lock import keep_fresh, take_over
 from loop_paths_say import (  # noqa: F401
     CHANGED, PLANTED, Later, changed_message, folder_head, own_command, planted, repair,
 )
@@ -1763,7 +1765,8 @@ def save(args):
 
 @contextlib.contextmanager
 def exclusive(folder, what):
-    """Hold a record lock in the folder; wait ~60 s, then stop (never take over); release only our own lock."""
+    """Hold a record lock in the folder; wait ~60 s, then stop. A lock whose holder is gone and that nobody refreshed
+    for LOCK_STALE seconds is taken over (loop_paths_lock.take_over); release only our own lock."""
     os.makedirs(folder, exist_ok=True)
     path, owner, last = os.path.join(folder, RECORD_LOCK), uuid.uuid4().hex, None
     for _ in range(RECORD_LOCK_TRIES):
@@ -1773,22 +1776,23 @@ def exclusive(folder, what):
             if not lock_busy(error):
                 raise
             last = error
+            take_over(path)
             time.sleep(0.05)
             continue
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(owner)
+            out.write(f"{owner} {os.getpid()}")
         break
     else:
         stop(lock_message(path, last, f"{what} is locked by {path}; delete that file only if no engineering-loop run "
                                       "is active"))
+    held = Held(path)
+    held.token, held.stop = owner, threading.Event()
+    threading.Thread(target=keep_fresh, args=(held, held.stop), daemon=True).start()
     try:
         yield
     finally:
         with contextlib.suppress(OSError):
-            with open(path, encoding="utf-8") as held:
-                mine = held.read() == owner
-            if mine:
-                os.remove(path)
+            unlock(held)
 
 
 def replace_record(path, text):
