@@ -6,6 +6,7 @@ import subprocess
 
 import check_tests_locked
 import loop_paths
+import records_looked
 from verify_record_base import (BRANCH_NAME, FULL_COMMIT, HISTORY_NOTE, MOVED_NOTE, CannotCheck, CannotJudge, claim_of,
                                 clean, refuse_unsafe, summary)
 from verify_record_form import problems
@@ -93,7 +94,7 @@ def ci_findings(folder, production, commit, merge, history=None):
                                                 commit)
     except loop_gate.CannotCheck as error:
         raise CannotJudge(f"the secret-name check cannot run (fetch the default branch): {error}") from error
-    kept = os.path.exists(check_tests_locked.lock_path(folder))
+    kept = records_looked.there(check_tests_locked.lock_path(folder))
     return found, kept and (history is None or history.shallow or not locks), moved and not merge, cannot and not merge
 
 

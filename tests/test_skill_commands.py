@@ -37,7 +37,8 @@ HELPERS = {
     "gate_records_carried.py", "gate_records_find.py", "gate_records_inside.py", "onboard_card.py", "onboard_card_seen.py", "onboard_changes.py",
     "records_place.py", "records_setup.py", "records_start.py",
     "records_step.py", "records_witness.py", "records_witness_files.py", "records_witness_past.py",
-    "records_witness_gone.py", "records_witness_store.py",  # the copy of the records in the loop's home: imported by the steps and the gate
+    "records_witness_gone.py", "records_witness_said.py", "records_looked.py",
+    "records_witness_store.py",  # the copy of the records in the loop's home: imported by the steps and the gate
     "lean_reader.py", "lean_reader_inputs.py", "lean_rule_files.py",
     "lean_reader_reply.py", "lean_runs.py", "lean_setup.py",
     "lean_ship.py", "lean_ship_said.py", "lean_show.py", "lean_step.py", "lean_tests.py", "lean_wish.py",
@@ -85,7 +86,7 @@ HELPERS = {
     "project_run_merge.py", "project_run_transcripts.py",  # F-EL-STATE2: the driver's clean merge and its output files; imported by project_run.py, no CLI
     "gate_graphql_read.py",  # EL-GATE-GH: reads a GraphQL document's mutations for the gh rules; imported, no CLI
     # EL-GATE-HOOKS: the unlinked-repo and PowerShell path checks of the pre-tool hook; imported by loop_gate_hook.py
-    "gate_unlinked.py", "gate_elsewhere.py",
+    "gate_unlinked.py", "gate_elsewhere.py", "gate_elsewhere_runs.py",
     "gate_bootstrap.py",
     # EL-MERGE: fetches origin and names the remote ref for loop_gate.py check --branch; imported by it, no CLI
     "gate_named_branch.py",

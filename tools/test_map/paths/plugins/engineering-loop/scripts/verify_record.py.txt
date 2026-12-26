@@ -19,6 +19,7 @@ test_loop_gate
 test_loop_gate_blind_spots
 test_project_deliver
 test_project_item
+test_records_believed
 test_records_sweeps
 test_repeat_new_tests
 test_repin_gate_layout2

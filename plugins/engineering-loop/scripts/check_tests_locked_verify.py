@@ -3,6 +3,7 @@ import gate_has_project
 import os
 import re
 import loop_paths
+import records_looked
 from check_tests_locked_approved import accepted_hashes, approved_corrections
 from check_tests_locked_files import HistoryUnreadable, UnreadableLock
 from check_tests_locked_git import digest_at, digests
@@ -27,7 +28,7 @@ def verify_spec_lock(args):
         for entry in dropped:
             print(f"- {entry}")
         return 1
-    if not os.path.exists(lock_path(args.spec_dir)):
+    if not records_looked.there(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
     count, changed = lock_problems(args.repo, args.spec_dir, args.head, bool(args.folder))
     where = args.head or ("the folder" if args.folder else "the working tree")

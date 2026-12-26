@@ -8,6 +8,7 @@ import json
 import check_backlog
 import gate_layout2
 import loop_paths
+import records_looked
 from gate_base import CannotCheck, committed_file
 from gate_rules_locks import rule_project_lock, working_file
 
@@ -130,7 +131,7 @@ def rule_project_lock2(repo, paths, folder, name, changed, head=None, unparked=F
     if untouched:
         return []
     try:  # a status that cannot be read could hide a merged feature: not judged, so refused
-        with open(os.path.join(split, "status.json"), encoding="utf-8") as handle:
+        with records_looked.text(os.path.join(split, "status.json")) as handle:
             if not isinstance(json.load(handle), dict):
                 raise ValueError("not an object")
     except FileNotFoundError:
@@ -143,10 +144,10 @@ def rule_project_lock2(repo, paths, folder, name, changed, head=None, unparked=F
 def read_item2(folder):
     """Return a feature folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
     path = os.path.join(folder, loop_paths.ITEM)
-    if not os.path.exists(path):
+    if not records_looked.there(path):
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with records_looked.text(path) as handle:
             return gate_layout2.parse_item(handle.read(), path, folder)
     except (OSError, ValueError) as error:
         raise loop_paths.NotSet(f"cannot read {path}: {error}") from error
@@ -156,7 +157,8 @@ def project_split(folder):
     """Say whether the split a feature folder sits in is a project split: it holds an approval.json, as committed or
     in the working tree (a single split never has one)."""
     split = os.path.dirname(folder)
-    return os.path.exists(os.path.join(split, "approval.json")) or committed_file(split, "approval.json") is not None
+    return records_looked.there(os.path.join(split, "approval.json")) \
+        or committed_file(split, "approval.json") is not None
 
 
 def item_of(folder, paths, history=None):

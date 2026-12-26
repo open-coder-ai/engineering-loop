@@ -3,7 +3,7 @@ import hashlib
 import os
 import re
 
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import events_of
 from collect_run_summary_shapes import (
     COUNT_LINE,
     COUNTED_LINE,
@@ -132,7 +132,7 @@ def recovers(spec_dir, rel, named, what):
 
 def given_paths(spec_dir):
     """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
-    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    events = events_of(spec_dir)
     return {event["findings_file"] for event in events if event["kind"] == "start" and event.get("findings_file")}
 
 

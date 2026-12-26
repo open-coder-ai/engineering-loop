@@ -12,6 +12,7 @@ from test_records_history import Own
 from test_records_steps import Steps
 from test_records_witness import LOCK, SPEC, TOP, witness
 
+import records_looked as looked
 import records_witness_files as files
 import records_witness_store as stores
 
@@ -25,12 +26,15 @@ class Links(Own):
     def test_a_linked_folder_stops_the_look(self):
         aside = os.path.join(self.home, "aside")
         write(aside, "tests-lock.json", OTHER)
-        for name in ("release-1", "single/other", f"{TOP}/part"):
+        for name in ("release-1", "single/other"):
             with self.subTest(name=name):
                 os.symlink(aside, self.path(name))
-                self.stopped(name, "is a link", "removes it")
+                self.stopped(name, "is a link", "takes the link away")
                 os.remove(self.path(name))
                 self.assertEqual("", self.held())
+        os.symlink(aside, self.path(f"{TOP}/pictures"))  # no step looks for a feature there: it is the person's own
+        self.assertEqual("", self.held())
+        self.assertFalse(looked.there(self.path(f"{TOP}/pictures/tests-lock.json")))
 
     @SYMLINKS
     def test_a_linked_run_folder_stops_the_look_and_a_link_deeper_in_it_does_not(self):
@@ -90,11 +94,8 @@ class Spelled(Own):
         new = f"{TOP}/Spec.md"
         os.rename(self.path(SPEC), self.path(new))
         write(self.project, new, "# Spec, newest\n")
-
-        def one_place(top, name, other):
-            """Say what a disk says for which letter case does not count."""
-            return name.casefold() == other.casefold()
-        with mock.patch.object(files, "one_place", one_place):
+        real, old = os.path.lexists, self.path(SPEC)
+        with mock.patch("os.path.lexists", lambda path: real(self.path(new) if path == old else path)):
             self.assertEqual("", self.held())
             self.assertEqual("", self.held())
         self.assertEqual("# Spec, newest\n", self.text(new))

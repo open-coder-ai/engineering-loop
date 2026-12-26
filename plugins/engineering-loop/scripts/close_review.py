@@ -23,7 +23,7 @@ import person_step
 import records_step
 from person_step_lock import record_text
 from collect_run_summary_findings import round_family
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import has_log, load
 from gate_base import CannotCheck
 from loop_md import console_replace, read_text, shown, stop
 
@@ -130,7 +130,7 @@ def pr_findings(spec_dir, head):
     """
     try:
         witness = close_witness.begun(spec_dir)
-        if not os.path.exists(log_path(spec_dir)) or not os.path.getsize(log_path(spec_dir)):
+        if not has_log(spec_dir, filled=True):
             if witness:
                 raise ValueError("a close review was begun (noted in the loop's home) but the run log is missing")
             return []

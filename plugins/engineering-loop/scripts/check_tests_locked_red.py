@@ -5,12 +5,12 @@ import os
 import re
 
 from check_tests_locked_content import why_collected
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import events_of, has_log
 
 
 def red_tests(spec_dir, task):
     """Return the `--test` text of every red record the run log holds for the task."""
-    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    events = events_of(spec_dir)
     return [str(event.get("test", "")) for event in events if event["kind"] == "red" and event.get("task") == task]
 
 
@@ -166,7 +166,7 @@ def refuse_missing_red(spec_dir, task, files, pins, known, read=lambda name: Non
 
     A spec folder with no run log at all is not a logged build: nothing was recorded, so nothing is checked.
     """
-    if not os.path.exists(log_path(spec_dir)):
+    if not has_log(spec_dir):
         return None
     stray = sorted(set(pins) - set(files))
     if stray:

@@ -111,7 +111,7 @@ ALLOWED = {
     ("check_backlog.py", "walk_pinned"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("check_backlog_links.py", "<module>"): "getattr(os, 'O_NOFOLLOW', 0) reads an open flag constant; it starts no process",
     ("check_backlog_links.py", "descended"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
-    ("loop_md.py", "read_text"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
+    ("loop_md.py", "bytes_there"):"getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("run_trace_read.py", "open_regular"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("command_log.py", "open_log"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",
     ("select_checks_read.py", "read_capped"): "getattr(os, 'O_...', 0) reads an open flag constant; it starts no process",

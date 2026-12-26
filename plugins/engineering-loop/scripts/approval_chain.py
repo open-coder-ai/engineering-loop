@@ -4,6 +4,8 @@ import json
 import os
 import re
 
+import records_looked
+
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 STATUS = "status.json"
 ITEM = "item.json"
@@ -52,7 +54,7 @@ def merged(status):
 def read_json(path):
     """Return a JSON file's object, or None when it is absent or not an object."""
     try:
-        with open(path, encoding="utf-8") as handle:
+        with records_looked.text(path) as handle:
             found = json.load(handle)
     except (OSError, ValueError):
         return None

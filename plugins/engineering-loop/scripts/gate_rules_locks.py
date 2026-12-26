@@ -7,9 +7,13 @@ import sys
 import check_tests_locked
 import loop_paths
 import gate_has_project
+import lean_record
+import records_looked
 import records_place
+import records_step
 import records_witness
 from gate_base import CannotCheck, git, names
+from gate_rules_lean import asked
 
 
 # 'test: 006 T05 tests:' as the build skill templates it, and the older '[001] T01 tests:', '[tag-mgmt] T01 tests:' and
@@ -20,24 +24,50 @@ TESTS_COMMIT = re.compile(
     r"^(?:(?:fixup|squash|amend)! )*(?:test: )?(?:\[[a-z0-9]+(?:-[a-z0-9]+)*\]|\d+) T\d+ tests:")
 
 
-def records_first(repo, hook):
+def small_here(inside, name):
+    """Say whether the run of this name is a small one, by the record in the loop's home alone: nothing that lies in the
+    project can make a full run pass for one."""
+    top = os.path.realpath(inside) + os.sep
+    return any(folder.startswith(top) and os.path.basename(folder) == name for folder in asked(lean_record.runs))
+
+
+def records_first(repo, hook, name=""):
     """Hold the records inside the project against the copy in the loop's home before a rule reads one, so that a lock
-    that was deleted or changed is never read as no lock or as another. A copy that can't vouch is a refusal. `hook`: a
-    hook that lets a command pass says nothing, so what was put back is said by the next step."""
+    that was deleted or changed is never read as no lock or as another. A copy that can't vouch is a refusal; for a
+    small run (`name`), which goes by the loop's home alone, it is only said. `hook`: a hook that lets a command pass
+    says nothing, so what was put back is said by the next step."""
+    came = said = ""
     try:
-        root = loop_paths.production_root(repo)
-        inside = os.path.join(records_place.main_root(root), records_place.FOLDER) if root else ""
+        inside = records_of(repo)
+        came = records_step.settled(inside) if inside else ""
         said = records_witness.held(loop_paths.home(), inside, later=hook) if inside else ""
     except (loop_paths.NotSet, OSError, subprocess.SubprocessError) as error:
-        raise CannotCheck(str(error)) from error
-    if said and not hook:
-        print(said, file=sys.stderr)
+        if not (isinstance(error, records_witness.Unvouched) and small_here(inside, name)):
+            raise CannotCheck(str(error)) from error
+        said = f"This small run goes on. {str(error)[:1].upper()}{str(error)[1:]}"
+    except SystemExit as error:  # another step holds the loop's own record, so a moved project can't be settled
+        raise CannotCheck("the loop's record of this project's place is in use") from error
+    for line in filter(None, (came, said) if not hook else ()):
+        print(line, file=sys.stderr)
+
+
+def records_of(repo):
+    """Return the records folder inside the project of a repo, there or not, '' outside a repository."""
+    root = loop_paths.production_root(repo)
+    return os.path.join(records_place.main_root(root), records_place.FOLDER) if root else ""
+
+
+def lay_still(repo):
+    """Say whether nothing in the records inside the project was written while a rule read them. The locks, approvals
+    and logs are judged from the bytes the look returned; this holds for everything else a rule opens."""
+    inside = records_of(repo)
+    return not inside or records_looked.still(inside)
 
 
 def working_file(path):
     """Return the bytes of a file, or None when it is not there."""
     try:
-        with open(path, "rb") as handle:
+        with records_looked.raw(path) as handle:
             return handle.read()
     except OSError:
         return None
@@ -73,7 +103,7 @@ def rule_lock_file(repo, folder, against_head, head="HEAD", staged=False):
 
 def has_lock(folder):
     """Say whether the spec folder keeps a tests lock."""
-    return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
+    return folder is not None and records_looked.there(check_tests_locked.lock_path(folder))
 
 
 def foreign_merge(repo, parents, tip):

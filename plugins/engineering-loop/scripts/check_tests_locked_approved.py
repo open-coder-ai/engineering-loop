@@ -1,6 +1,7 @@
 """Approved changes and drops of a tests lock, from check_tests_locked.py (H5 split, moved unchanged)."""
 import os
 import shlex
+import records_looked
 from loop_md import is_build_output, read_text, tracked_at
 from check_tests_locked_parse import (InvalidLock, approver, lock_path, locked_files, names_a_person, parse_lock,
                                       spec_names, split_of)
@@ -124,7 +125,7 @@ def approved_corrections(project_dir):
     for name in spec_names(project_dir):
         path = lock_path(os.path.join(folder, name))
         try:
-            data = parse_lock(read_text(path)) if os.path.exists(path) else None
+            data = parse_lock(read_text(path)) if records_looked.there(path) else None
         except (InvalidLock, UnicodeDecodeError):
             continue
         for change in data["changes"] if data else []:

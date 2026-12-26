@@ -9,7 +9,7 @@ import re
 import close_review
 import collect_run_summary as crs
 from collect_run_summary_findings import round_family
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import has_log, load
 from gate_base import CannotCheck
 from loop_md import read, read_text, shown
 
@@ -43,7 +43,7 @@ def latest_returns(events):
 def rows(spec_dir):
     """Return ([(id, row, file)] for every standing blocking row, [why a file cannot be trusted]); accepts not applied.
     SystemExit when the log or a findings file cannot be read."""
-    if not os.path.exists(log_path(spec_dir)) or not os.path.getsize(log_path(spec_dir)):
+    if not has_log(spec_dir, filled=True):
         return [], []
     events = load(spec_dir)
     withdrawn = {line for event in events if event["kind"] == "recheck" for line in event.get("withdrawn_lines", [])}

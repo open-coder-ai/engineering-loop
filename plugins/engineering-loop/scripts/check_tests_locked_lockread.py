@@ -8,6 +8,7 @@ from check_tests_locked_history import committed_locks, history_for
 from check_tests_locked_parse import (LOCK, InvalidLock, item_of, load_lock, lock_path, locked_files, parse_lock,
                                       project_dir_of)
 import loop_paths
+import records_looked
 
 LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
 DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
@@ -39,7 +40,7 @@ def lock_problems(repo, spec_dir, head=None, raw=False, staged=False):
 def changed_in_history(spec_dir, locks=None):
     """Return the locked files that hold, now, a hash other than one an old lock version held, or dropped; sorted."""
     history = committed_locks(spec_dir) if locks is None else locks
-    if not history or not os.path.exists(lock_path(spec_dir)):
+    if not history or not records_looked.there(lock_path(spec_dir)):
         return []
     return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
 
@@ -57,7 +58,7 @@ def project_hashes(spec_dir, names):
 def edited_in_lock(spec_dir, locks=None):
     """Return the locked files that have had a hash, now or in a committed lock, no approved change accounts for."""
     history = committed_locks(spec_dir) if locks is None else locks
-    if not history or not os.path.exists(lock_path(spec_dir)):
+    if not history or not records_looked.there(lock_path(spec_dir)):
         return []
     data = load_lock(spec_dir)
     approved = approved_changes(data)
@@ -87,7 +88,7 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None, kept="
     cannot = [LOCK_UNREADABLE] if unreadable and history is not None and history.unreadable_in(resolved) else []
     if not was:
         return cannot
-    if not os.path.exists(lock_path(spec_dir)):
+    if not records_looked.there(lock_path(spec_dir)):
         return cannot + [f"{lock_path(spec_dir)} was {kept} and is gone"]
     data = load_lock(spec_dir)
     allowed = approved_drops(data, tracked_at(repo) if repo else ())
@@ -102,7 +103,7 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None, kept="
 def project_lock(project_dir):
     """Return (the project lock, None), or (None, a finding line) when the file is not a tests lock."""
     path = lock_path(project_dir)
-    if not os.path.exists(path):
+    if not records_looked.there(path):
         return {"tasks": {}, "changes": []}, None
     try:
         return parse_lock(read_text(path)), None

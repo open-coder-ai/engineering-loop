@@ -6,7 +6,8 @@ import os
 import loop_paths
 from interpreter import path_word
 from loop_md import clean_text
-from records_witness_files import RUN, fold, kind, plain
+from records_looked import fold, plain
+from records_witness_files import RUN, kind
 from records_witness_past import commit_of
 from records_witness_store import Unvouched, blob_id
 

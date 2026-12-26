@@ -7,7 +7,7 @@ import unicodedata
 import loop_folder
 import loop_paths
 from collect_run_summary_budget import budget_lock, read_or_empty
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import events_of
 from loop_md import stop, table_rows, write_atomic
 
 TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
@@ -224,7 +224,7 @@ def write_progress(args):
     live = live_facts(args.repo)
     facts = (f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · "
              f"Head commit: {live['Head commit']} · Pushed: {live['Pushed']}")
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    events = events_of(args.spec_dir)
     block = [RULED_OUT, *(ruled_out_block(args.spec_dir, events, args) or ["none"])]
     lines, _, tail = cut_block(read_or_empty(progress_path(args.spec_dir)).splitlines())
     while lines and not lines[-1].strip():

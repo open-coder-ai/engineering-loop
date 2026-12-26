@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import loop_paths
+import records_looked
 import records_step
 from loop_md import read_text, stop
 from check_tests_locked_parse import (
@@ -17,7 +18,7 @@ def driver_entries(project_dir):
     """Return {item: entry} from the project's status.json as the driver wrote it, {} when it has none or is not one."""
     path = os.path.join(project_dir, STATUS)
     try:
-        items = json.loads(read_text(path)).get("items") if os.path.exists(path) else None
+        items = json.loads(read_text(path)).get("items") if records_looked.there(path) else None
     except (OSError, ValueError, AttributeError, UnicodeDecodeError):
         return {}
     return {name: entry for name, entry in items.items() if isinstance(entry, dict)} if isinstance(items, dict) else {}
@@ -104,7 +105,7 @@ def project_add(args):
     item = item_of(args.spec_dir)
     if item is None:
         stop(f"{args.spec_dir} has no {ITEM}: only an item of a project is added to the project lock")
-    if not os.path.exists(lock_path(args.spec_dir)):
+    if not records_looked.there(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
     project_dir = project_dir_of(args.spec_dir)
     with record_lock(project_dir):
@@ -129,7 +130,7 @@ def merged_specs(project_dir):
     """Return [(spec number, spec folder, item id)] for each item status.json says is merged, in spec order."""
     path = os.path.join(project_dir, STATUS)
     try:
-        items = json.loads(read_text(path)).get("items", {}) if os.path.exists(path) else {}
+        items = json.loads(read_text(path)).get("items", {}) if records_looked.there(path) else {}
     except (ValueError, AttributeError):
         stop(f"{path} is not a status.json")
     layout2 = split_of(project_dir) is not None
@@ -157,7 +158,7 @@ def project_sync(args):
     with record_lock(project_dir):
         project = load_lock(project_dir)
         for _, spec, item_id in merged_specs(project_dir):
-            if not os.path.exists(lock_path(spec)):
+            if not records_looked.there(lock_path(spec)):
                 continue
             added, problems = merge_item(project, item_id, load_lock(spec))
             total, refused, synced = total + added, refused + problems, synced + bool(added)
