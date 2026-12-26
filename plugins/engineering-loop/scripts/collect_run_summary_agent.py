@@ -17,8 +17,8 @@ from collect_run_summary_findings import (
 from collect_run_summary_log import (
     MODEL_GROUPS,
     add_event,
+    events_of,
     given,
-    load,
     load_or_empty,
     log_lock,
     log_path,
@@ -116,7 +116,7 @@ def finish(args, counts, file=None, read=None):
 def amend(args):
     """Mark the latest recorded return of a stage, agent and task as a wrong report, after your own check showed it."""
     with log_lock(args.spec_dir):  # no append may land between the read and the rewrite of the whole log
-        events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+        events = events_of(args.spec_dir)
         mine = [event for event in events if event["kind"] == "agent" and all(
             event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
         if not mine:

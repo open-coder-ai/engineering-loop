@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import records_looked
 from loop_paths_files import NotSet
 
 
@@ -47,10 +48,10 @@ def parse_item(text, label):
 def read_item(folder):
     """Return the spec folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
     path = os.path.join(folder, ITEM) if folder else ""
-    if not path or not os.path.exists(path):
+    if not path or not records_looked.there(path):
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
+        with records_looked.text(path) as handle:
             return parse_item(handle.read(), path)
     except (OSError, ValueError) as error:
         raise NotSet(f"cannot read {path}: {error}") from error
@@ -59,7 +60,7 @@ def read_item(folder):
 def approval_hash(paths):
     """Return the sha256 of the project folder's project/approval.json, or None when it is not there."""
     try:
-        with open(os.path.join(paths["folder"], "project", "approval.json"), "rb") as handle:
+        with records_looked.raw(os.path.join(paths["folder"], "project", "approval.json")) as handle:
             return hashlib.sha256(handle.read()).hexdigest()
     except OSError:
         return None
@@ -177,7 +178,7 @@ def run_key(paths, split):
 def approved_content(path):
     """Return the sha256 of the files map in an approval.json (what was approved, not who or when); None if missing."""
     try:
-        with open(path, encoding="utf-8") as handle:
+        with records_looked.text(path) as handle:
             approval = json.load(handle)
     except FileNotFoundError:
         return None

@@ -10,6 +10,7 @@ import tempfile
 import time
 import unicodedata
 
+import records_looked
 # ruff: noqa: F401
 # every name the scripts and tests took from loop_md before its split still comes from here
 from gate_base_files import remove_waiting, replace_waiting  # noqa: F401  (project_run takes remove_waiting here)
@@ -129,21 +130,9 @@ def read_text(path):
     empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 raise NotUtf8, a
     UnicodeDecodeError that names the file.
     """
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    try:
-        descriptor = os.open(path, flags)
-    except OSError as error:
-        if os.name == "nt" and os.path.isdir(path):  # Windows refuses to open a folder: the same answer as elsewhere
-            stop(f"cannot check {shown(path)}: it is a directory")
-        stop(f"cannot read {shown(path)}: {error.strerror}")
-    try:
-        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
-            stop(f"cannot check {shown(path)}: it is a directory")
-        data = read_bounded(descriptor)
-    except OSError as error:
-        stop(f"cannot read {shown(path)}: {error.strerror}")
-    finally:
-        os.close(descriptor)
+    looked, data = records_looked.found(path) if isinstance(path, str) else (False, None)
+    if data is None:
+        data = bytes_there(path, looked)
     if data is None:
         stop(f"cannot check {shown(path)}: no data within {READ_SECONDS} s")
     if len(data) > MAX_BYTES:
@@ -152,6 +141,28 @@ def read_text(path):
         return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     except UnicodeDecodeError as error:
         raise NotUtf8(path, error) from None
+
+
+def bytes_there(path, looked=False):
+    """Return what read_text reads of a file, None when it gave no data in time. `looked`: a look at the loop's records
+    found no such file, so one that lies there now is not read."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        if looked:
+            raise FileNotFoundError(2, "No such file or directory", path)
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        if os.name == "nt" and os.path.isdir(path):  # Windows refuses to open a folder: the same answer as elsewhere
+            stop(f"cannot check {shown(path)}: it is a directory")
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    try:
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            stop(f"cannot check {shown(path)}: it is a directory")
+        return read_bounded(descriptor)
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    finally:
+        os.close(descriptor)
 
 
 def read_text_or_stop(path):

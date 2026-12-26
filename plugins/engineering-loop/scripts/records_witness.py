@@ -1,11 +1,10 @@
 """The records inside a project, held against the copy the loop's home keeps of them (records_witness_store).
 
-A command that sweeps over a whole project reaches `.engineering-loop/` too, so no record there is believed on its own
-word. What only the program writes goes into the copy first and into the folder then (`write`, `append`, `remove`): a
-difference is never the loop's, and is put back. What a person or an agent writes may change, and comes back only when
-it is gone. `held` looks before a step reads; `seen` also takes what people and agents wrote. All return the words that
-say what was put back, or ''. Records that lie elsewhere have no copy and are written as they always were. `home` is
-the loop's home."""
+A sweep over a whole project reaches `.engineering-loop/` too, so no record there is believed on its own word. What only
+the program writes goes into the copy first and into the folder then: a difference is never the loop's, and is put back.
+What a person or an agent writes may change, and comes back only when it is gone. `held` looks before a step reads;
+`seen` also takes what people and agents wrote. All return the words that say what was put back, or ''. Records that lie
+elsewhere have no copy and are written as they always were. `home` is the loop's home."""
 import os
 
 import loop_paths
@@ -15,6 +14,7 @@ from loop_md import clean_text
 from records_witness_files import (
     RUN, TRUSTED, bytes_of, kind, on_disk, place_of, put_file, run_of, trusted, unknown,
 )
+from records_witness_said import answer, recased, set_anew
 from records_witness_store import HINT, RECORDS, Unvouched, blob_id
 
 MOST = 5  # names a line lists
@@ -46,7 +46,7 @@ def words(place, back, history, lay):
 def begun(home, path):
     """Say whether a copy of the records a path belongs to was ever made: it is there, or the records name it."""
     place = place_of(home, path)
-    return bool(place) and (place.store.there() or os.path.lexists(os.path.join(place.top, ".git", HINT)))
+    return bool(place) and place.begun()
 
 
 class Turn:
@@ -56,24 +56,27 @@ class Turn:
         self.place, self.store, self.step = place, place.store, step
         self.lay = ""  # the folder that holds what lay there
         self.disk = on_disk(place.top)
+        self.git = os.path.join(place.top, ".git")
+        self.hint = os.path.join(self.git, HINT)
         self.refs = self.opened()
         made = past.ready(place.top, place.ident)
-        self.git = os.path.join(place.top, ".git")
         if made and (settings := bytes_of(os.path.join(self.store.folder, SETTINGS))):
             put_file(self.git, "config", settings)
             loop_paths.ANCHORS.pop(os.path.realpath(place.top), None)  # this step wrote it; git's guard reads it anew
-        self.hint = os.path.join(self.git, HINT)
         noted = (bytes_of(self.hint) or b"").decode("ascii", "replace").strip()
-        if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]):
-            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk))))
         self.held = self.store.listed() if RECORDS in self.refs else {}
+        if new := recased(place, self.held, self.disk):
+            self.save(new)
+            self.held = self.store.listed()
+        if RECORDS in self.refs and self.store.newer(noted, self.refs[RECORDS]) and self.differing():
+            raise Unvouched(OLDER.format(top=place.top, path=self.store.folder, names=", ".join(trusted(self.disk))))
         self.was, self.now, self.history = past.look(self.store, self.refs, place.top, made)
 
     def opened(self):
         """Return the copy's refs; a copy that is not there is made only where there is nothing to believe."""
         refs = self.store.refs() if self.store.there() else {}
         if RECORDS not in refs:
-            if there := unknown(self.disk):
+            if there := unknown(self.disk) or [f".git/{HINT}"] * os.path.lexists(self.hint):  # it names a lost copy
                 raise Unvouched(UNKNOWN.format(top=self.place.top, names=", ".join(there)))
             if not self.store.there():
                 self.store.make()
@@ -162,17 +165,16 @@ class Turn:
 
 def looked(home, path, step="", edit=None, later=False):
     """Hold the copy for one turn: put back what must be, take what may change when only a step is named, and make the
-    change edit(turn, name, what was put back) returns, {name: bytes or None}, in the copy before the folder. Return
-    the words, or None for records that have no copy. `later`: the caller has nobody to say them to, so they wait for
-    the next look."""
+    change edit(turn, name, what was put back) returns, {name: bytes or None}, in the copy before the folder. Return the
+    words, or None for records that have no copy. `later`: they wait for the next look, as nobody hears them now."""
     place = place_of(home, path)
     if place is None:
         return None
-    if not step and not place.store.there() and not unknown(on_disk(place.top)):
+    if not step and not place.begun() and not unknown(on_disk(place.top)):
         return ""  # nothing there to believe yet: a look leaves no trace
     with place.store.turn():
         turn = Turn(place, step or "a look")
-        first, back = RECORDS not in turn.refs, turn.put_back()
+        first, back, anew = RECORDS not in turn.refs, turn.put_back(), set_anew(turn)
         if first or step and not edit:
             turn.taken()
         turn.noted()
@@ -182,7 +184,8 @@ def looked(home, path, step="", edit=None, later=False):
             for name, data in sorted(changes.items()):
                 put_file(place.top, name, data)
             turn.noted()
-        return place.store.told(words(place, back, turn.history, turn.lay), later)
+        answer(place, path, {**turn.disk, **changes}, back)
+        return place.store.told("\n".join(filter(None, (words(place, back, turn.history, turn.lay), anew))), later)
 
 
 def held(home, path, later=False):
@@ -225,11 +228,10 @@ def rename(home, path, new, step, act):
     def edit(turn, name, _):
         """Give what lies in the folder its new names."""
         there = {one: data for one, data in turn.disk.items() if one.startswith(name + "/") and data is not None}
-        gone = [one for one in turn.held if one.startswith(name + "/")]
-        aim = os.path.relpath(os.path.join(os.path.realpath(os.path.dirname(new)), os.path.basename(new)),
-                              os.path.realpath(turn.place.top)).replace(os.sep, "/")
-        turn.save({**dict.fromkeys(gone), **{aim + one[len(name):]: data for one, data in there.items()}})
+        aim, gone = turn.place.rel(new), (one for one in turn.held if one.startswith(name + "/"))
+        turn.save({**dict.fromkeys(gone),**{aim + one[len(name):]: data for one, data in there.items()}})
         act()
+        turn.disk = on_disk(turn.place.top)
         return {}
     said = looked(home, path, step, edit)
     if said is None:

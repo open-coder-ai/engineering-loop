@@ -121,7 +121,7 @@ LIBRARIES = (
     "records_place.py", "records_setup.py", "records_start.py",
     # the copy of the records in the loop's home: imported by the steps and the gate; no CLI
     "records_step.py", "records_witness.py", "records_witness_files.py", "records_witness_past.py",
-    "records_witness_store.py",
+    "records_witness_store.py", "records_witness_said.py", "records_looked.py",
     # H5b gate_base split
     "gate_base_clock.py", "gate_base_consts.py", "gate_base_files.py", "gate_base_git.py",
     # H5b gate_confread split

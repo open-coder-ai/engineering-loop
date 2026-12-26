@@ -7,7 +7,7 @@ import re
 
 from collect_run_summary_ci import moved_since, with_ci_line
 from collect_run_summary_gate import LINE as GATE_LINE, gate_line
-from collect_run_summary_log import PLUGIN_DIR, add_event, load, load_or_empty, log_path
+from collect_run_summary_log import PLUGIN_DIR, add_event, events_of, load, load_or_empty, log_path
 from collect_run_summary_record import FAILURE_LINE, open_runs
 from collect_run_summary_render import render_rest
 from collect_run_summary_rows import DEFAULT_RESULT, fill_rows, unfilled
@@ -222,7 +222,7 @@ def fingerprint_of(text):
 
 def red_runs(args):
     """Print the red runs recorded in build, one line per locked test; exit 1 when there are none."""
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    events = events_of(args.spec_dir)
     reds = [event for event in events if event["kind"] == "red"]
     for event in reds:
         print(f"{shown(event['task'])} | {shown(event['test'])} | {shown(event['output'])}")  # a run's own text
@@ -237,7 +237,7 @@ def fingerprint(args):
     if not text.strip():
         stop("fingerprint needs the failing check output, from --file or stdin")
     value = fingerprint_of(text)
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    events = events_of(args.spec_dir)
     earlier = [event["fingerprint"] for event in events
                if event["kind"] == "fingerprint" and event.get("task") == args.task]
     add_event(args.spec_dir, "fingerprint", {"task": args.task, "fingerprint": value})

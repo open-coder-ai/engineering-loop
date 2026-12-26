@@ -225,10 +225,10 @@ def render_progress(args, events, fields, busy, tasks):
 def render_file(args):
     """Write progress.md above its Ruled out: block from the run log, plan.md and the status the caller gives."""
     from collect_run_summary_budget import read_or_empty
-    from collect_run_summary_log import load, log_path
+    from collect_run_summary_log import events_of
     from collect_run_summary_progress import RULED_OUT, cut_block, progress_path, read_progress
     from loop_md import write_atomic
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    events = events_of(args.spec_dir)
     fields, busy, tasks = read_progress(args.spec_dir)
     block, after = cut_block(read_or_empty(progress_path(args.spec_dir)).splitlines())[1:]
     os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)

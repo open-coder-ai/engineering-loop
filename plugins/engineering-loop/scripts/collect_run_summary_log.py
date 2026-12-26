@@ -8,6 +8,7 @@ import re
 import threading
 
 import loop_paths
+import records_looked
 import records_step
 from collect_run_summary_lock import hold
 from collect_run_summary_usage import fill_late_tokens
@@ -221,4 +222,18 @@ def repair_locked(args):
 def load_or_empty(spec_dir):
     """Return the run log's events, or none when there is no log yet."""
     records_step.before(spec_dir)
-    return load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    return events_of(spec_dir)
+
+
+def has_log(spec_dir, filled=False):
+    """Say whether the spec folder has a run log; with `filled`, whether anything is in it."""
+    path = log_path(spec_dir)
+    if not records_looked.there(path) or not filled:
+        return records_looked.there(path)
+    with records_looked.raw(path) as handle:
+        return bool(handle.read(1))
+
+
+def events_of(spec_dir):
+    """Return the run log's events, or none when there is no log; the records were looked at before."""
+    return load(spec_dir) if has_log(spec_dir) else []

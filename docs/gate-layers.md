@@ -316,7 +316,9 @@ Not seen: code in a script file, a web link a person follows.
   `rsync --delete`) passes and may change or delete the notes: what a run goes by lies in the loop's home too, so it
   puts back what is gone, or stops and says what changed. Before a commit, a push or a pull request on a loop branch is
   judged, the gate holds the notes of the full path against that copy (`records_witness.py`); where the copy can't vouch
-  for them, it refuses and says what a person does next.
+  for them, it refuses and says what a person does next (a small run goes by the loop's home alone, so there it is only
+  said). The rules judge the locks, approvals and logs that look found (`records_looked.py`), and a pass counts only
+  when nothing else in the folder was written meanwhile. A linked folder where features lie is refused.
 - A project that tracks a folder of that name keeps it: its records go beside the project, and none of this applies.
 
 ### A feature session and the specs repo (layout 2)

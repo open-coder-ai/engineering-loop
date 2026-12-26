@@ -413,8 +413,11 @@ class Stores(Witnessed):
     def test_a_lost_copy_vouches_for_no_lock(self):
         rmtree(os.path.join(self.home, "witness"))
         self.refused("tests-lock.json", "holds no copy")
-        for name in (LOCK, LOG):  # what a person does who has looked
+        for name in (LOCK, LOG):
             os.remove(self.path(name))
+        with self.assertRaisesRegex(witness.Unvouched, stores.HINT):  # it still names the copy that is gone
+            self.held()
+        os.remove(os.path.join(self.specs, ".git", stores.HINT))  # what a person does who has looked
         self.assertEqual("", self.held())
         self.put(LOCK, "{\"tasks\": 4}\n")
         self.assertEqual("", self.held())

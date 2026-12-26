@@ -8,6 +8,7 @@ import loop_paths
 import records_place
 import records_witness as witness
 from loop_md import stop
+from records_witness_files import moved
 
 
 SAID = []  # the words of this process: a hook has another place to say them
@@ -24,8 +25,20 @@ def said(call, path, *args, **more):
         print(words, file=sys.stderr)
 
 
+def settled(path):
+    """Save the new place of a project that was moved, before anything the loop's home holds of its runs is asked for:
+    it is kept under their paths. Return the words that say so, or ''."""
+    main = moved(loop_paths.home(), path)
+    if not main:
+        return ""
+    import records_start  # here: it needs the small runs, and they need this module
+
+    return records_start.settle(main)
+
+
 def before(path):
     """Look at the records a path belongs to; what is not as the loop left it is put back."""
+    said(lambda home, one: settled(one), path)
     said(witness.held, path)
 
 

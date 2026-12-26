@@ -3,6 +3,7 @@ import json
 import os
 
 import loop_paths
+import records_looked
 import records_setup
 import records_step
 import records_start
@@ -34,7 +35,7 @@ def rel(paths, *parts):
 def read_json(path):
     """Return the JSON object in a file, {} when it is not there; a file that is no object raises NotSet."""
     try:
-        with open(path, encoding="utf-8") as handle:
+        with records_looked.text(path) as handle:
             data = json.load(handle)
     except FileNotFoundError:
         return {}

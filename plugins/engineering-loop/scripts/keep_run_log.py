@@ -8,6 +8,7 @@ import tempfile
 
 from collect_run_summary import MODEL_GROUPS, REQUIRED, STAGES  # read only: the shipped names the recorder knows
 import loop_git
+import records_looked
 import records_step
 from loop_md import console_replace, stop
 
@@ -67,7 +68,7 @@ def projected(spec_dir):
     """Return the lines (each ending in a newline) the kept log holds for .run/run-log.jsonl; stop when it cannot."""
     source = os.path.join(spec_dir, ".run", "run-log.jsonl")
     try:
-        with open(source, encoding="utf-8") as handle:
+        with records_looked.text(source) as handle:
             lines = [line for line in handle.read().splitlines() if line.strip()]
     except (OSError, UnicodeDecodeError):
         stop("the run log cannot be read; it was not kept")

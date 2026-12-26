@@ -6,6 +6,7 @@ import re
 
 import loop_paths
 import process_ancestry
+import records_looked
 import records_step
 from loop_md import read_text, write_atomic
 
@@ -171,7 +172,7 @@ def stamp():
 def open_amendment(folder):
     """Say whether the split's status.json (in the split folder, where project_run reads it) holds an open amendment."""
     try:
-        with open(os.path.join(folder, "status.json"), encoding="utf-8") as handle:
+        with records_looked.text(os.path.join(folder, "status.json")) as handle:
             return isinstance(json.load(handle).get("amending"), dict)
     except (OSError, ValueError, AttributeError):
         return False

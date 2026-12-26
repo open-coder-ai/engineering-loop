@@ -4,6 +4,7 @@ import os
 import re
 import unicodedata
 import loop_paths
+import records_looked
 from loop_md import read_text, stop
 
 LOCK = "tests-lock.json"
@@ -135,7 +136,7 @@ def load_manifest(path):
 def load_lock(spec_dir):
     """Return the tests lock of a spec folder, empty when it has none; stop when the file is not a lock."""
     path = lock_path(spec_dir)
-    if not os.path.exists(path):
+    if not records_looked.there(path):
         return {"tasks": {}, "changes": []}
     try:
         return parse_lock(read_text(path))

@@ -6,7 +6,7 @@ import re
 
 import loop_paths
 from collect_run_summary_lock import LOCK_BUSY, hold  # noqa: F401
-from collect_run_summary_log import load, log_path
+from collect_run_summary_log import events_of, log_path
 from collect_run_summary_record import open_runs
 from loop_md import stop
 
@@ -98,7 +98,7 @@ def positive(text):
 def budget_state(spec_dir, runs, tokens, settings):
     """Return (what is over its limit, the usage line) for the run so far. A run with no token count is warned of,
     never counted as over the limit."""
-    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    events = events_of(spec_dir)
     done = [event for event in events if event["kind"] == "agent"]
     in_flight = sum(len(runs) for runs in open_runs(events).values())
     used_runs = len(done) + in_flight  # every return is a run that ran, and each open start is one running now
