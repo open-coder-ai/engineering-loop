@@ -94,7 +94,11 @@ def run_once(command, root, seconds, tail=None, env=None):
 def commands(root, runner=run_once, try_commands=False):
     """Return {label: {command, source, state, said}} for install, unit and lint. Nothing is run unless try_commands
     (the person said yes: the commands come from the repo's own files); then unit and lint run once."""
+    import onboard_short  # here: it imports this module
     facts, found = table(), {}
+    offered = onboard_short.candidates(root)  # the short setup's table: one way to find the test command for both
+    if offered:
+        found["unit"] = dict(offered[0])
     for rule in facts["rules"]:
         label = rule["label"]
         source = holds(root, rule)

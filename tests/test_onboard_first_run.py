@@ -13,12 +13,13 @@ from helpers import SCRIPTS, run_script
 import sys
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import onboard_short
 import onboard_detect
 
 MODELS = ["--model-explore", "small-x", "--model-write", "mid-y", "--model-review", "big-z", "--model-lead", "big-w"]
 FIXTURES = {
     "python": ({"pyproject.toml": "[project]\nname = \"p\"\n[tool.pytest.ini_options]\n[tool.ruff]\n"},
-               {"install": "python -m pip install -e .", "unit": "python -m pytest", "lint": "ruff check ."}),
+               {"install": "python -m pip install -e .", "unit": f"{onboard_short.python_word()} -m pytest", "lint": "ruff check ."}),
     "python-unittest": ({"pyproject.toml": "[project]\nname = \"p\"\n"},
                         {"install": "python -m pip install -e .", "unit": "python -m unittest discover"}),
     "node": ({"package.json": json.dumps({"scripts": {"test": "jest", "lint": "eslint ."}}), "package-lock.json": "{}"},
@@ -49,6 +50,16 @@ class Detect(unittest.TestCase):
                 found = onboard_detect.commands(root, lambda command, folder, seconds: (True, "passed"))
                 self.assertEqual({key: one["command"] for key, one in found.items()}, want)
                 self.assertEqual(found.get("install", {}).get("state", "unrun"), "unrun")  # install is never run
+
+    def test_detect_and_the_short_setup_find_the_same_test_command(self):
+        for name, files in {"tests only": {"tests/test_a.py": ""}, "a file at the top": {"test_a.py": ""},
+                            "a conftest": {"conftest.py": ""}, "tox": {"tox.ini": "[tox]\n"},
+                            "beside a pyproject": {"pyproject.toml": "[project]\n", "tests/test_a.py": ""}}.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                os.makedirs(os.path.join(root, "tests"))
+                write(root, files)
+                short = onboard_short.candidates(root)[0]["command"]
+                self.assertEqual(onboard_detect.commands(root)["unit"]["command"], short)
 
     def test_ci_is_read_from_the_repos_own_files(self):
         with tempfile.TemporaryDirectory() as root:

@@ -1,5 +1,5 @@
 {
-  "_about": "Facts for first-run setup (onboard_detect.py): the first rule of a label whose condition holds wins. A rule's conditions: file (exists), contains + in (text found in one of those files), npm_script (a script of package.json that is not npm's placeholder), make_target (a target of the Makefile). `build`: the first that holds, and whose `with` file is there, makes what git ignores; setup writes it and never runs it.",
+  "_about": "Facts for first-run setup (onboard_detect.py): the first rule of a label whose condition holds wins. The test command is the short setup's (onboard_short.json); a `unit` rule here is for a project it offers none for. A rule's conditions: file (exists), contains + in (text found in one of those files), npm_script (a script of package.json that is not npm's placeholder), make_target (a target of the Makefile). `build`: the first that holds, and whose `with` file is there, makes what git ignores; setup writes it and never runs it.",
   "labels": {
     "install": "Install",
     "unit": "Unit tests",
@@ -12,26 +12,21 @@
     {"make_target": "build", "command": "make build"}
   ],
   "rules": [
-    {"label": "unit", "make_target": "test", "command": "make test"},
     {"label": "lint", "make_target": "lint", "command": "make lint"},
     {"label": "install", "file": "package-lock.json", "command": "npm ci"},
     {"label": "install", "file": "package.json", "command": "npm install"},
-    {"label": "unit", "npm_script": "test", "command": "npm test"},
     {"label": "lint", "npm_script": "lint", "command": "npm run lint"},
     {"label": "install", "file": "requirements.txt", "command": "python -m pip install -r requirements.txt"},
     {"label": "install", "file": "pyproject.toml", "command": "python -m pip install -e ."},
     {"label": "install", "file": "setup.py", "command": "python -m pip install -e ."},
-    {"label": "unit", "contains": "pytest", "in": ["pyproject.toml", "setup.cfg", "pytest.ini", "tox.ini", "requirements.txt"], "command": "python -m pytest"},
     {"label": "unit", "file": "pyproject.toml", "command": "python -m unittest discover"},
     {"label": "unit", "file": "setup.py", "command": "python -m unittest discover"},
     {"label": "lint", "file": "ruff.toml", "command": "ruff check ."},
     {"label": "lint", "contains": "[tool.ruff", "in": ["pyproject.toml"], "command": "ruff check ."},
     {"label": "lint", "contains": "flake8", "in": ["setup.cfg", "tox.ini", ".flake8"], "command": "flake8"},
     {"label": "install", "file": "go.mod", "command": "go mod download"},
-    {"label": "unit", "file": "go.mod", "command": "go test ./..."},
     {"label": "lint", "file": "go.mod", "command": "go vet ./..."},
     {"label": "install", "file": "Cargo.toml", "command": "cargo fetch"},
-    {"label": "unit", "file": "Cargo.toml", "command": "cargo test"},
     {"label": "lint", "file": "Cargo.toml", "command": "cargo clippy -- -D warnings"}
   ],
   "ci": [
