@@ -15,5 +15,7 @@ pushed, by any program, so they are the local enforcement; recommend them. They 
   delete or edit it.
 - They are silent off a `loop/` branch and where the loop knows no specs repo for the clone, except that `commit-msg`
   refuses a message with a model co-author trailer or an agent-session link on any branch. The plugin moving to
-  another folder leaves them pointing at the old path; they say so and let the commit through, and the person runs
-  install again.
+  another folder leaves them pointing at the old path; they say so (and how to delete them), let the commit through
+  except on a `loop/` branch, and the person runs install again.
+- Taking the hooks out is the person's step: `loop_gate.py git-hooks remove` takes the loop's own unchanged ones.
+  Run it only when they ask; the app asks them.

@@ -130,7 +130,8 @@ def refuse_unsafe(script, words, sandbox):
     """Stop unless exec may run this script and these words: a person's step is never run here (its grant is read
     from the sandbox's loop home, which a session can write), the folder it runs in and every path it is given are in
     the sandbox, the sandbox's specs repo is one of its own, and no word hands the step a command to run."""
-    named = [word for word in words if word in person_step.STEPS.get(script, ())]
+    named = [word for word in words if word in person_step.STEPS.get(script, ())
+             and (word != "git-hooks" or "remove" in words)]
     if named:
         raise Stop(f"{script} {named[0]} is a person's step: exec never runs it (a person runs it at the app's "
                    "permission prompt)")

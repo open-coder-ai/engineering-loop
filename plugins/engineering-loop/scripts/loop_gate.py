@@ -28,6 +28,7 @@ import gate_folders
 import gate_gitargs
 import gate_has_project
 import gate_hook_write
+import gate_hooks_remove
 import gate_layout2
 import gate_lines
 import gate_options
@@ -83,8 +84,11 @@ def hooks_installed(repo):
     return True
 
 
-def git_hooks(args):
-    """Install the optional git hooks in this clone, or say which are there; the person runs this, never an agent."""
+def git_hooks(args, argv=()):
+    """Install the optional git hooks in this clone, say which are there, or remove the loop's own; removing is a
+    person's step."""
+    if args.action == "remove":
+        return gate_hooks_remove.command(args.repo, list(argv))
     if folder_context.hooks_absent(loop_paths, args.repo):  # a recorded plain folder: no git, so no hooks, exit 0
         return 0
     try:
@@ -156,15 +160,16 @@ def main(argv=None):
                      help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
     acc = commands.add_parser("accept-config", help="a person's step: record the repo's protected git settings")
     acc.add_argument("--repo", default=".", help="the repository (default: current directory)")
-    hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
-    hooks.add_argument("action", choices=("install", "status"))
+    hooks = commands.add_parser("git-hooks", help="install, show or remove the optional git hooks of the checks",
+                                allow_abbrev=False)  # the permission prompt reads the words as written
+    hooks.add_argument("action", choices=("install", "status", "remove"))
     hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
     args = parser.parse_args(argv)
     if args.mode == "hook":
         gate_agents.STATE["agent"] = args.agent
         return hook()
     if args.mode == "git-hooks":
-        return git_hooks(args)
+        return git_hooks(args, sys.argv[1:] if argv is None else argv)
     if args.mode == "accept-config":
         return gate_confread.accept(args.repo, list(sys.argv[1:] if argv is None else argv), known)
     if args.event == "snapshot":

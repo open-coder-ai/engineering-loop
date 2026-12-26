@@ -154,6 +154,8 @@ on_project_branch() {
 if [ ! -f "$GATE" ]; then
   echo "engineering-loop: $GATE is missing (the plugin moved or was updated)" >&2
   echo "engineering-loop: run loop_gate.py git-hooks install again from the plugin's current folder" >&2
+  echo "engineering-loop: or, to remove the loop's hooks, delete pre-commit, commit-msg, pre-merge-commit" \\
+    "and pre-push in ${0%/*}" >&2
   if on_loop_branch || on_project_branch; then exit 1; fi
   exit 0
 fi
