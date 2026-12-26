@@ -17,6 +17,7 @@ test_onboard_es3
 test_onboard_first_run
 test_onboard_fix
 test_onboard_fix_2
+test_onboard_kept
 test_onboard_suites
 test_project_addon
 test_quick_start

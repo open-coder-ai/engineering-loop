@@ -84,7 +84,7 @@ After a shortened conversation, read this skill's `SKILL.md` and `${CLAUDE_SKILL
    --model-lead [x]`, adding `--git-init` when they said yes, `--runs [n]`, `--tokens [n]`, `--chock [answer]` and
    `--git-hooks yes` as answered, `--project-remote github` when they said yes to the project repo, and `--remote github` or `--specs [folder]` only as answered (neither: the notes go beside the project). It makes, all or nothing:
    the build-output lines, the project's private GitHub repo and its push (with `--project-remote github`; a file
-   that looks like a secret stops it first), the specs repo with its first commit (pushed to its remote when it has one), the saved link, the identity check, a check that the remote can be read through the
+   that looks like a secret stops it first), the specs repo with its first commit (pushed only with `--remote github`), the saved link, the identity check, a check that the remote can be read through the
    loop's own git (it prints the one fix), the complete settings file and the hooks. Exit 1 after "nothing was kept": it has removed everything it made; tell the
    person its message and what to do (for example their `user.name` and `user.email`), then run it again
    at their word. Exit 1 after "committed, not pushed": the settings are committed and kept; tell the
@@ -125,7 +125,8 @@ On exit 1 ("git identity: REFUSED") commit nothing, in either clone, and report 
 `user.name` and `user.email` in that clone (`git config user.name "[name]"`, `git config user.email "[email]"`), and
 setup is run again.
 
-Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
+Commit the settings file in the specs repo, directly on its default branch, as the rules skill says; push only when the
+person chose a GitHub remote or says yes now.
 Nothing of the loop is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, whether git hooks were installed, and the block for the level they chose.

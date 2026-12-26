@@ -9,6 +9,14 @@ When you change the plugin, add a line under `## Unreleased` in your pull reques
 
 ## Unreleased
 
+Version 0.4.7.
+
+- Setup pushes the notes repository only with `--remote github` in that run. Otherwise, also with `--specs`, a saved
+  folder or a run after an interrupted setup, it says that the notes stay on this computer.
+- Setup keeps a settings file that is already at the place: it stops before it makes anything and says how to use it.
+  A setup that fails takes back the claim and the `.git` it made.
+- The card before setup names every command that setup runs on its own, lint included, and the folder they run in.
+
 Version 0.4.6.
 
 The last version with changes: after it, only security mends. The comparison in the README was measured on

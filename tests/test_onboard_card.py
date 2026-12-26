@@ -58,7 +58,8 @@ class Light(Card):
         self.assertIn(f"| My notes: request, points, test results | {INSIDE} |", text)
         self.assertIn(f"`{self.home}`".replace("\\", "/"), text)
         self.assertRegex(text, r"\*\*Tests:\*\* `python3? -m unittest discover -s tests`, run once")
-        self.assertNotIn("80", text.replace(self.home.replace("\\", "/"), ""))  # a made-up name may hold it
+        made_up = [path.replace("\\", "/") for path in (self.home, self.repo)]  # a made-up name may hold it
+        self.assertNotIn("80", text.replace(made_up[0], "").replace(made_up[1], ""))
         self.assertNotIn("__", text)
         self.assertLessEqual(len(text.split()), 250)
         self.assertEqual(out.count("?"), text.count("?"), "one question, the card's")

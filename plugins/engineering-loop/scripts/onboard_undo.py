@@ -1,6 +1,7 @@
 """A stack of undo actions: onboarding is all-or-nothing, so every step records how to take back what it made."""
 import os
 
+import interpreter
 import loop_paths
 import records_place
 import records_setup
@@ -55,6 +56,15 @@ class Undo:
             except OSError as error:
                 failed.append(f"{label} ({error})")
         return failed
+
+
+def never_replace(settings, specs):
+    """Stop when a settings file is at the place already: setup writes a new one and replaces none."""
+    if os.path.lexists(settings):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loop_paths.py")
+        link = interpreter.script_command(script, "set --specs", interpreter.path_word(specs.replace("\\", "/")))
+        raise ValueError(f"{settings} is there already and is not replaced: to use it, link it with `{link}`, or "
+                         "name another place with --specs <folder>")
 
 
 def first_missing_parent(path):
